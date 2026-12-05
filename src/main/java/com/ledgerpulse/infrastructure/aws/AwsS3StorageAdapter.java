@@ -6,10 +6,7 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
@@ -73,20 +70,5 @@ public class AwsS3StorageAdapter implements StoragePort {
                 .key(key)
                 .build();
         return s3Client.getObject(request);
-    }
-
-    @Override
-    public boolean exists(String bucket, String key) {
-        try {
-            s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
-            return true;
-        } catch (NoSuchKeyException ex) {
-            return false;
-        } catch (S3Exception ex) {
-            if (ex.statusCode() == 404) {
-                return false;
-            }
-            throw ex;
-        }
     }
 }

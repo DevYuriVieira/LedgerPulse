@@ -47,16 +47,6 @@ public class CsvStatementParser {
         return new ParseSummary(HexFormat.of().formatHex(digest.digest()), rowCount);
     }
 
-    public String computeSha256(InputStream inputStream) throws IOException {
-        MessageDigest digest = sha256Digest();
-        byte[] buffer = new byte[8192];
-        try (DigestInputStream digestStream = new DigestInputStream(inputStream, digest)) {
-            while (digestStream.read(buffer) != -1) {
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
-    }
-
     private void validateHeader(String header) {
         String normalized = header.replace("\uFEFF", "").trim().toLowerCase(Locale.ROOT);
         String[] columns = normalized.split(",");

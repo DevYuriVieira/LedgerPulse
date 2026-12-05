@@ -63,11 +63,6 @@ public class LocalMemoryStorageAdapter implements StoragePort {
         return new ByteArrayInputStream(stored.content());
     }
 
-    @Override
-    public boolean exists(String bucket, String key) {
-        return objects.containsKey(compositeKey(bucket, key));
-    }
-
     public StoredObject getStoredObject(String bucket, String key) {
         StoredObject stored = objects.get(compositeKey(bucket, key));
         if (stored == null) {

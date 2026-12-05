@@ -12,6 +12,4 @@ public interface StoragePort {
     void putObject(String bucket, String key, byte[] content, String contentType);
 
     InputStream getObjectStream(String bucket, String key);
-
-    boolean exists(String bucket, String key);
 }

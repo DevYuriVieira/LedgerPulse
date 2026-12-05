@@ -8,26 +8,29 @@ import com.ledgerpulse.application.port.MetricsPort;
 import com.ledgerpulse.application.port.ReportGeneratorPort;
 import com.ledgerpulse.application.port.StoragePort;
 import com.ledgerpulse.application.port.StorageSettings;
-import com.ledgerpulse.domain.model.LedgerEntry;
-import com.ledgerpulse.domain.model.ReconciliationBatch;
-import com.ledgerpulse.domain.model.ReconciliationDiscrepancy;
-import com.ledgerpulse.domain.engine.CsvStatementParser;
 import com.ledgerpulse.domain.engine.ReconciliationEngine;
 import com.ledgerpulse.domain.engine.ReconciliationResult;
 import com.ledgerpulse.domain.exception.InvalidBatchStateException;
 import com.ledgerpulse.domain.exception.ResourceNotFoundException;
+import com.ledgerpulse.domain.model.LedgerEntry;
+import com.ledgerpulse.domain.model.ReconciliationBatch;
+import com.ledgerpulse.domain.model.ReconciliationDiscrepancy;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +53,7 @@ public class ReconciliationService {
     public record ReportLinks(
             UUID batchId,
             String pdfUrl,
+            String reportPdfSha256,
             String csvUrl,
             int expiresInMinutes
     ) {
@@ -59,11 +63,11 @@ public class ReconciliationService {
     private final LedgerEntryRepositoryPort ledgerEntryRepository;
     private final DiscrepancyRepositoryPort discrepancyRepository;
     private final ReconciliationEngine engine;
-    private final CsvStatementParser csvParser;
     private final ReportGeneratorPort reportGenerator;
     private final StoragePort storagePort;
     private final StorageSettings storageSettings;
     private final MetricsPort metrics;
+    private final BatchFailureRecorder failureRecorder;
     private final Clock clock;
     private final Optional<Tracer> tracer;
 
@@ -72,11 +76,11 @@ public class ReconciliationService {
             LedgerEntryRepositoryPort ledgerEntryRepository,
             DiscrepancyRepositoryPort discrepancyRepository,
             ReconciliationEngine engine,
-            CsvStatementParser csvParser,
             ReportGeneratorPort reportGenerator,
             StoragePort storagePort,
             StorageSettings storageSettings,
             MetricsPort metrics,
+            BatchFailureRecorder failureRecorder,
             Clock clock,
             Optional<Tracer> tracer
     ) {
@@ -84,11 +88,11 @@ public class ReconciliationService {
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.discrepancyRepository = discrepancyRepository;
         this.engine = engine;
-        this.csvParser = csvParser;
         this.reportGenerator = reportGenerator;
         this.storagePort = storagePort;
         this.storageSettings = storageSettings;
         this.metrics = metrics;
+        this.failureRecorder = failureRecorder;
         this.clock = clock;
         this.tracer = tracer;
     }
@@ -134,7 +138,7 @@ public class ReconciliationService {
         );
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ReconciliationBatch processS3Object(String bucket, String s3Key, String incomingTraceId) throws IOException {
         long startNanos = System.nanoTime();
         ReconciliationBatch batch = batchRepository.findByInputS3Key(s3Key)
@@ -149,22 +153,44 @@ public class ReconciliationService {
                 ? incomingTraceId
                 : currentTraceId();
         batch.markProcessing(effectiveTraceId);
-        batchRepository.saveAndFlush(batch);
 
+        String computedSha256 = null;
         try {
-            String checksum = computeChecksum(bucket, s3Key);
+            List<LedgerEntry> ledgerEntries = ledgerEntryRepository
+                    .findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(
+                            batch.getTenantId(),
+                            batch.getPeriodStart(),
+                            batch.getPeriodEnd()
+                    );
+
+            ReconciliationResult result;
+            try (InputStream statementStream = storagePort.getObjectStream(bucket, s3Key)) {
+                result = engine.reconcile(batch.getId(), ledgerEntries, statementStream);
+            }
+            computedSha256 = result.fileSha256();
+
             Optional<ReconciliationBatch> existing = batchRepository
-                    .findByTenantIdAndFileSha256(batch.getTenantId(), checksum)
+                    .findByTenantIdAndFileSha256(batch.getTenantId(), computedSha256)
                     .filter(other -> !other.getId().equals(batch.getId()));
 
             if (existing.isPresent()) {
-                return markAsDeduplicated(batch, existing.get(), checksum, startNanos);
+                return markAsDeduplicated(batch, existing.get(), computedSha256, startNanos);
             }
-            return executeReconciliation(batch, bucket, s3Key, startNanos);
+
+            return finalizeCompletedBatch(batch, result, startNanos);
+        } catch (DataIntegrityViolationException raceEx) {
+            if (computedSha256 != null) {
+                Optional<ReconciliationBatch> recovered = failureRecorder.tryRecoverConcurrentDeduplication(
+                        batch.getId(), batch.getTenantId(), computedSha256, elapsedMs(startNanos)
+                );
+                if (recovered.isPresent()) {
+                    return recovered.get();
+                }
+            }
+            failureRecorder.recordFailure(batch.getId(), raceEx.getMessage());
+            throw raceEx;
         } catch (RuntimeException | IOException ex) {
-            batch.markFailed(ex.getMessage());
-            batchRepository.save(batch);
-            metrics.incrementFailed();
+            failureRecorder.recordFailure(batch.getId(), ex.getMessage());
             throw ex;
         }
     }
@@ -198,15 +224,10 @@ public class ReconciliationService {
         return new ReportLinks(
                 batchId,
                 storagePort.createPresignedGetUrl(storageSettings.outputBucket(), batch.getReportPdfS3Key(), ttl),
+                batch.getReportPdfSha256(),
                 storagePort.createPresignedGetUrl(storageSettings.outputBucket(), batch.getReportCsvS3Key(), ttl),
                 storageSettings.presignTtlMinutes()
         );
-    }
-
-    private String computeChecksum(String bucket, String s3Key) throws IOException {
-        try (InputStream hashStream = storagePort.getObjectStream(bucket, s3Key)) {
-            return csvParser.computeSha256(hashStream);
-        }
     }
 
     private ReconciliationBatch markAsDeduplicated(
@@ -219,41 +240,33 @@ public class ReconciliationService {
         duplicate.markDeduplicated(
                 original.getId(),
                 original.getReportPdfS3Key(),
+                original.getReportPdfSha256(),
                 original.getReportCsvS3Key(),
                 elapsedMs,
                 clock.instant()
         );
-        batchRepository.save(duplicate);
+        batchRepository.saveAndFlush(duplicate);
         metrics.incrementDeduped();
         log.info("Idempotent consumer deduplicated batch {} against existing batch {} (sha256={})",
                 duplicate.getId(), original.getId(), checksum);
         return duplicate;
     }
 
-    private ReconciliationBatch executeReconciliation(
+    private ReconciliationBatch finalizeCompletedBatch(
             ReconciliationBatch batch,
-            String bucket,
-            String s3Key,
+            ReconciliationResult result,
             long startNanos
-    ) throws IOException {
-        List<LedgerEntry> ledgerEntries = ledgerEntryRepository
-                .findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(
-                        batch.getTenantId(),
-                        batch.getPeriodStart(),
-                        batch.getPeriodEnd()
-                );
-
-        ReconciliationResult result;
-        try (InputStream statementStream = storagePort.getObjectStream(bucket, s3Key)) {
-            result = engine.reconcile(batch.getId(), ledgerEntries, statementStream);
-        }
-
+    ) {
         persistDiscrepancies(batch.getId(), result.discrepancies());
 
         String pdfKey = "tenants/" + batch.getTenantId() + "/reports/" + batch.getId() + "/reconciliation-report.pdf";
         String csvKey = "tenants/" + batch.getTenantId() + "/reports/" + batch.getId() + "/discrepancies.csv";
-        storagePort.putObject(storageSettings.outputBucket(), pdfKey, reportGenerator.generatePdf(batch, result), "application/pdf");
-        storagePort.putObject(storageSettings.outputBucket(), csvKey, reportGenerator.generateCsv(batch, result.discrepancies()), "text/csv");
+        byte[] pdfBytes = reportGenerator.generatePdf(batch, result);
+        byte[] csvBytes = reportGenerator.generateCsv(batch, result.discrepancies());
+        String pdfSha256 = sha256Hex(pdfBytes);
+
+        storagePort.putObject(storageSettings.outputBucket(), pdfKey, pdfBytes, "application/pdf");
+        storagePort.putObject(storageSettings.outputBucket(), csvKey, csvBytes, "text/csv");
 
         long elapsedMs = elapsedMs(startNanos);
         batch.markCompleted(
@@ -264,11 +277,12 @@ public class ReconciliationService {
                 result.matchedAmountCents(),
                 result.deltaAmountCents(),
                 pdfKey,
+                pdfSha256,
                 csvKey,
                 elapsedMs,
                 clock.instant()
         );
-        batchRepository.save(batch);
+        batchRepository.saveAndFlush(batch);
 
         metrics.recordDuration(elapsedMs);
         metrics.incrementCompleted();
@@ -285,6 +299,14 @@ public class ReconciliationService {
         discrepancyRepository.saveAll(discrepancies);
         for (ReconciliationDiscrepancy discrepancy : discrepancies) {
             metrics.incrementDiscrepancy(discrepancy.getDiscrepancyType());
+        }
+    }
+
+    private String sha256Hex(byte[] payload) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
         }
     }
 

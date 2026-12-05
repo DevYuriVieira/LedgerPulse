@@ -45,6 +45,9 @@ public class ReconciliationBatch {
     @Column(name = "report_pdf_s3_key", length = 512)
     private String reportPdfS3Key;
 
+    @Column(name = "report_pdf_sha256", length = 64)
+    private String reportPdfSha256;
+
     @Column(name = "report_csv_s3_key", length = 512)
     private String reportCsvS3Key;
 
@@ -148,6 +151,7 @@ public class ReconciliationBatch {
             long matchedAmountCents,
             long deltaAmountCents,
             String reportPdfS3Key,
+            String reportPdfSha256,
             String reportCsvS3Key,
             long processingMs,
             Instant completedAt
@@ -159,6 +163,7 @@ public class ReconciliationBatch {
         this.matchedAmountCents = matchedAmountCents;
         this.deltaAmountCents = deltaAmountCents;
         this.reportPdfS3Key = reportPdfS3Key;
+        this.reportPdfSha256 = reportPdfSha256;
         this.reportCsvS3Key = reportCsvS3Key;
         this.processingMs = processingMs;
         this.status = BatchStatus.COMPLETED;
@@ -169,12 +174,14 @@ public class ReconciliationBatch {
     public void markDeduplicated(
             UUID originalBatchId,
             String reportPdfS3Key,
+            String reportPdfSha256,
             String reportCsvS3Key,
             long processingMs,
             Instant completedAt
     ) {
         this.status = BatchStatus.DEDUPLICATED;
         this.reportPdfS3Key = reportPdfS3Key;
+        this.reportPdfSha256 = reportPdfSha256;
         this.reportCsvS3Key = reportCsvS3Key;
         this.processingMs = processingMs;
         this.errorMessage = "Duplicate statement checksum already reconciled by batch " + originalBatchId;
@@ -220,6 +227,10 @@ public class ReconciliationBatch {
 
     public String getReportPdfS3Key() {
         return reportPdfS3Key;
+    }
+
+    public String getReportPdfSha256() {
+        return reportPdfSha256;
     }
 
     public String getReportCsvS3Key() {
