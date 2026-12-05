@@ -6,14 +6,15 @@
 [![Virtual Threads](https://img.shields.io/badge/Virtual%20Threads-Project%20Loom-437291?logo=openjdk&logoColor=white)](https://openjdk.org/projects/loom/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16%20Alpine-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Flyway](https://img.shields.io/badge/Flyway-Migrations-CC0202?logo=flyway&logoColor=white)](https://flywaydb.org/)
+[![Flyway](https://img.shields.io/badge/Flyway-V1--V2%20Migrations-CC0202?logo=flyway&logoColor=white)](https://flywaydb.org/)
 [![AWS S3 + SQS](https://img.shields.io/badge/AWS-S3%20%2B%20SQS%20%2B%20DLQ-FF9900?logo=amazonwebservices&logoColor=white)](https://aws.amazon.com/)
 [![Terraform](https://img.shields.io/badge/Terraform-AWS%20IaC-7B42BC?logo=terraform&logoColor=white)](https://www.terraform.io/)
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP%20Tracing-000000?logo=opentelemetry&logoColor=white)](https://opentelemetry.io/)
 [![Prometheus](https://img.shields.io/badge/Prometheus-Micrometer-E6522C?logo=prometheus&logoColor=white)](https://prometheus.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose%20%2B%20LocalStack-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Tests-32%20Passing-brightgreen?logo=junit5&logoColor=white)](#en-16-testing)
-[![ArchUnit](https://img.shields.io/badge/ArchUnit-Clean%20Architecture-success)](#en-4-clean-architecture)
+[![Tests](https://img.shields.io/badge/Tests-43%20Surefire%20%7C%200%20Warnings-brightgreen?logo=junit5&logoColor=white)](#en-16-testing)
+[![JaCoCo](https://img.shields.io/badge/JaCoCo-89.55%25%20Lines%20%7C%2088.89%25%20Instr-brightgreen)](#en-16-testing)
+[![ArchUnit](https://img.shields.io/badge/ArchUnit-10%20Rules%20Passing-success)](#en-4-clean-architecture)
 [![LedgerPulse CI/CD](https://github.com/DevYuriVieira/LedgerPulse/actions/workflows/ci.yml/badge.svg)](https://github.com/DevYuriVieira/LedgerPulse/actions/workflows/ci.yml)
 
 **Cloud-Native Asynchronous Financial Reconciliation & Statement Reporting Engine**<br>
@@ -44,19 +45,19 @@
 | **Runtime & Platform** | **Java 21 LTS** with Project Loom **Virtual Threads** (`spring.threads.virtual.enabled=true`) + **Spring Boot 4.2.0** (Spring Framework 7.1, Hibernate 7.4, Jackson 3 `tools.jackson.*`, modular Boot 4 starters) |
 | **Cloud-Native Ingestion (Claim-Check)** | Clients request a time-limited **S3 Presigned PUT URL** (`POST /api/v1/batches/presign`) and upload CSV bank statements directly to Amazon S3, keeping raw file payloads off the API heap and bandwidth |
 | **Event-Driven Trigger (Zero Outbox)** | Native **Amazon S3 Event Notification (`s3:ObjectCreated:*`)** pushes object metadata directly to **Amazon SQS** (provisioned in Terraform `aws_s3_bucket_notification`, LocalStack `init-aws.sh`, and simulated in `local-memory` mode) |
-| **Streaming Reconciliation Engine** | `CsvStatementParser` streams CSV files in **O(1) memory** via `DigestInputStream` + `BufferedReader`, validating schema (including UTF-8 BOM stripping) and computing **SHA-256** on the fly |
+| **Streaming Reconciliation Engine** | Single-pass `CsvStatementParser` streams S3 CSVs in **O(1) memory** via `DigestInputStream` + `BufferedReader`, validating schema (including UTF-8 BOM stripping) and computing **SHA-256** on the fly |
 | **Discrepancy Classification** | `ReconciliationEngine` deterministically classifies transactions across `MATCHED`, `AMOUNT_MISMATCH` (amount or currency delta), `MISSING_IN_LEDGER`, `MISSING_IN_STATEMENT`, and `DUPLICATE_IN_STATEMENT` |
-| **Idempotency & Concurrency Control** | **Idempotent Consumer** backed by `UNIQUE(tenant_id, file_sha256)` on `reconciliation_batches`, JPA `@Version` optimistic locking, and short-circuiting of finalized batches (`COMPLETED` / `DEDUPLICATED`) |
-| **Asynchronous Reporting** | `OpenPdfReportGeneratorAdapter` builds structured **PDF** reconciliation reports (OpenPDF `2.0.3`) and escaped **CSV** discrepancy ledgers uploaded to the S3 output bucket and served via **Presigned GET URLs** |
-| **Resilience & Dead-Letter Queue** | Amazon SQS `redrive_policy` (`maxReceiveCount = 3`) automatically isolates poison-pill CSVs in the **DLQ**, with live inspection (`GET /api/v1/dlq`), queue depth (`GET /api/v1/queue/stats`), and controlled replay (`POST /api/v1/dlq/redrive`) |
-| **Data Persistence & Migrations** | **PostgreSQL 16** (plus H2 PostgreSQL compatibility mode for zero-infra local runs) with **Flyway** (`V1__init_ledgerpulse.sql`), `ddl-auto: validate`, `open-in-view: false`, and JDBC batch inserts (`batch_size: 50`) |
+| **Idempotency & Concurrency Control** | **Idempotent Consumer** backed by `UNIQUE(tenant_id, file_sha256)`, JPA `@Version` optimistic locking, concurrent duplicate race recovery, and `Propagation.REQUIRES_NEW` durable `FAILED` recording (`BatchFailureRecorder`) |
+| **Asynchronous Reporting** | `OpenPdfReportGeneratorAdapter` builds structured **PDF** reconciliation reports (with persisted `report_pdf_sha256` chain of custody) and escaped **CSV** discrepancy ledgers served via **Presigned GET URLs** |
+| **Resilience & Dead-Letter Queue** | Amazon SQS `redrive_policy` (`maxReceiveCount = 3`) + linear retry visibility backoff isolates poison-pill CSVs in the **DLQ**, with live inspection (`GET /api/v1/dlq`), queue depth, and controlled replay (`POST /api/v1/dlq/redrive`) |
+| **Data Persistence & Migrations** | **PostgreSQL 16** (plus H2 PostgreSQL compatibility mode for zero-infra local runs) with **Flyway (`V1`–`V2`)**, `ddl-auto: validate`, `open-in-view: false`, and JDBC batch inserts (`batch_size: 50`) |
 | **Dynamic Query Filtering** | Clean `BatchFilter` contract in `application/port` translated to **Spring Data JPA `Specification`** (`ReconciliationBatchSpecification`) supporting `tenantId`, `status`, `periodStart`, and `periodEnd` |
-| **API Design & Error Handling** | Thin REST controllers returning immutable Java `record` DTOs (`BatchResponse`, `DiscrepancyResponse`, `LedgerEntryResponse`), Bean Validation, OpenAPI 3 / Swagger UI (`springdoc 3.2.1`), and **RFC 7807 `ProblemDetail`** |
+| **Runtime Security & Error Handling** | `RuntimeGuardFilter` (constant-time `MessageDigest.isEqual` `X-Api-Key`, per-IP fixed-window rate limiting `429` + `Retry-After`, `nosniff`/`DENY` headers), conditional `DemoController`, and **RFC 7807 `ProblemDetail`** |
 | **Observability & Tracing** | Native Boot 4 **`spring-boot-starter-opentelemetry`** (OTLP export to Jaeger), W3C `traceparent` capture from SQS message attributes, structured **ECS JSON console logs**, Actuator readiness/liveness probes, and **Micrometer/Prometheus** custom metrics |
-| **Zero-Build Operator Console** | Industrial neutral-charcoal HTML5/CSS/JS console served directly by Spring Boot (`src/main/resources/static/`) with live KPIs, one-click demo/idempotency/poison-pill scenarios, direct S3 Presigned PUT upload, DLQ redrive, and PDF/CSV downloads |
-| **Infrastructure as Code (Terraform)** | Modular `infra/terraform/` provisioning encrypted private **S3** buckets with lifecycle policies, **SQS + DLQ** with least-privilege queue policy, **RDS PostgreSQL 16**, **ECS Fargate** with SQS-backlog autoscaling, and **IAM least-privilege + GitHub OIDC** |
-| **Keyless CI/CD** | `.github/workflows/ci.yml` running Maven `./mvnw verify`, `terraform fmt -check`, `terraform validate`, immutable ECR image builds, and **OIDC** ECS Fargate deployment (zero static AWS keys) |
-| **Automated Testing & Guardrails** | **32 / 32 passing tests** with zero compiler warnings: **JUnit 5 + Mockito** (`@Nested`, `@ParameterizedTest`, `ArgumentCaptor`, `Clock.fixed`), **Spring Boot 4 MockMvc** end-to-end integration tests, and **3 ArchUnit** architecture rules |
+| **Zero-Build Operator Console** | XSS-hardened (`escapeHtml`) neutral-charcoal HTML5/CSS/JS console served directly by Spring Boot (`src/main/resources/static/`) with live KPIs, demo/idempotency/poison-pill/redrive controls, S3 Presigned PUT upload, and PDF/CSV downloads |
+| **Infrastructure as Code (Terraform)** | Modular `infra/terraform/` provisioning encrypted **S3** buckets, **SQS + DLQ**, **ECR** immutable repository, **RDS PostgreSQL 16** (with scoped ECS security group ingress & SSM `SecureString` password), **ECS Fargate** autoscaling, and **IAM least-privilege + GitHub OIDC** |
+| **Keyless CI/CD** | `.github/workflows/ci.yml` running Maven `./mvnw verify` (`-Werror` + JaCoCo gate + Testcontainers), `terraform fmt -check`, `terraform validate`, immutable ECR builds, and **OIDC** ECS Fargate deployment |
+| **Automated Testing & Quality Gates** | **43 Surefire tests** (`0` warnings with `-Xlint:all -Werror`), **`89.55%` line / `88.89%` instruction JaCoCo coverage** (gate `>= 80%`), **10 ArchUnit rules**, and **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
 
 ---
 
@@ -235,10 +236,17 @@ LedgerPulse enforces strict inward-pointing dependencies validated automatically
       └──────────────────────────────────────────────────────────────┘
 ```
 
-### Enforced ArchUnit Rules
-1. `domainMustNotDependOnOuterLayersOrFrameworks`: `..domain..` is strictly forbidden from referencing `..application..`, `..infrastructure..`, `..interfaces..`, `org.springframework..`, `software.amazon..`, or `com.lowagie..`.
-2. `applicationMustNotDependOnInfrastructureOrInterfaces`: `..application..` cannot import concrete adapters (`..infrastructure..`), controllers (`..interfaces..`), AWS SDK v2 (`software.amazon..`), or OpenPDF (`com.lowagie..`).
-3. `restLayerMustNotDependOnInfrastructure`: `..interfaces.rest..` cannot bypass application services to touch `..infrastructure..` repositories or AWS clients directly.
+### Enforced ArchUnit Rules (10 Rules)
+1. `domainMustNotDependOnOuterLayersOrFrameworks`: `..domain..` never references `..application..`, `..infrastructure..`, `..interfaces..`, `org.springframework..`, `software.amazon..`, or `com.lowagie..`.
+2. `applicationMustNotDependOnInfrastructureOrInterfaces`: `..application..` never imports concrete adapters, controllers, AWS SDK v2, or OpenPDF.
+3. `restLayerMustNotDependOnInfrastructure`: `..interfaces.rest..` never bypasses application services to touch repositories or AWS clients.
+4. `topLevelSlicesMustBeFreeOfCycles`: top-level packages (`domain`, `application`, `infrastructure`, `interfaces`) are guaranteed cycle-free.
+5. `noFieldInjectionWithAutowired`: strict constructor injection only (`0` `@Autowired` fields).
+6. `domainEntitiesMustNotExposePublicSetters`: aggregate/entity mutations happen strictly through explicit domain methods.
+7. `restControllersMustNotReturnJpaEntitiesDirectly`: `@Entity` classes never leak across HTTP endpoints.
+8. `restControllersMustResideInRestOrLocalPackages`: HTTP controllers stay confined to `interfaces.rest` (or `infrastructure.local`).
+9. `applicationMustNotDependOnServletApi`: `jakarta.servlet..` never leaks into `application`.
+10. `outboundPortsMustBeInterfacesOrRecords`: `application.port` contains only pure contracts and value records.
 
 ### Zero-Boilerplate Hexagonal Persistence
 Spring Data JPA interfaces in `infrastructure/persistence/` extend both `JpaRepository` and the corresponding `application/port/*RepositoryPort` interface (e.g., `SpringDataBatchRepository extends JpaRepository<ReconciliationBatch, UUID>, JpaSpecificationExecutor<ReconciliationBatch>, BatchRepositoryPort`). This keeps `application/` free of Spring Data imports without introducing unnecessary entity-to-entity boilerplate mappers.
@@ -509,18 +517,20 @@ Served directly by Spring Boot at `/` with zero frontend build pipeline required
 <a id="en-16-testing"></a>
 ## 16. Automated Testing Strategy
 
-Running `./mvnw test` executes **32 automated tests** (0 warnings, 0 failures) across unit, integration, and architectural verification suites:
+Running `./mvnw verify` compiles with `-Xlint:all,-serial,-processing -Werror` (**0 compiler warnings**), executes **43 Surefire tests**, and enforces the **JaCoCo coverage gate (`>= 80%` lines, observed `89.55%` lines / `88.89%` instructions)**:
 
 | Test Suite | Framework | Count | Coverage Focus |
 |---|---|---:|---|
 | `ReconciliationEngineTest` | JUnit 5 (`@Nested`, `@ParameterizedTest`) | 8 | UTF-8 BOM, 5-state classification, currency mismatch, 6 malformed CSV edge cases |
-| `ReconciliationServiceTest` | JUnit 5 + Mockito (`@Mock`, `ArgumentCaptor`, `Clock.fixed`) | 9 | Presign sanitization, inverted date rejection, happy-path reconciliation + metrics, SHA-256 deduplication, finalized skip, failure tracking, report state guard |
+| `ReconciliationServiceTest` | JUnit 5 + Mockito (`@Mock`, `ArgumentCaptor`, `Clock.fixed`) | 10 | Presign sanitization, inverted date rejection, single-pass S3 reconciliation + PDF SHA-256, SHA-256 deduplication, concurrent race recovery, `REQUIRES_NEW` failure delegation |
 | `SqsReconciliationWorkerTest` | JUnit 5 + Mockito | 4 | Polling toggle, `traceparent` dispatch + ACK, `s3:TestEvent` ignore, exception -> `failMessage` DLQ path |
+| `RuntimeGuardFilterTest` | JUnit 5 + Spring Mock | 2 | Constant-time `X-Api-Key` (`401`/`200`), per-IP rate limiting (`429` + `Retry-After`), `nosniff`/`DENY` headers |
 | `OpenPdfReportGeneratorAdapterTest` | JUnit 5 (`Clock.fixed`) | 2 | Valid `%PDF-` binary output, zero-discrepancy PDF, RFC-4180 CSV quote/comma escaping |
 | `S3EventParserTest` | JUnit 5 (Jackson 3) | 3 | Native AWS S3 event URL decoding, manual trigger JSON, `s3:TestEvent` skip |
-| `LedgerPulseIntegrationTest` | Spring Boot 4 + MockMvc + Flyway + H2 | 3 | Full Claim-Check Presigned PUT -> S3 Event -> SQS -> Worker -> PDF download -> SHA-256 dedup -> JPA Specification filters -> Poison-Pill DLQ & Redrive -> 404 ProblemDetail |
-| `CleanArchitectureTest` | ArchUnit 1.3.0 | 3 | Domain isolation, Application boundary, REST-to-Infrastructure isolation |
-| **Total** | | **32** | **32 / 32 Passing** |
+| `LedgerPulseIntegrationTest` | Spring Boot 4 + MockMvc + Flyway V1–V2 + H2 | 3 | Claim-Check Presigned PUT -> S3 Event -> SQS -> PDF SHA-256 -> dedup -> JPA Specification filters -> Poison-Pill `FAILED` + DLQ Redrive -> `400`/`404` ProblemDetail |
+| `AwsCloudIntegrationTest` | Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) | 1 | Real AWS S3 Presigned PUT -> native `s3:ObjectCreated:*` -> SQS -> Postgres 16 -> Presigned GET PDF (auto-runs when Docker is active / CI) |
+| `CleanArchitectureTest` | ArchUnit 1.3.0 | 10 | Layer isolation, cycle-free slices, no `@Autowired` fields, no public entity setters, no `@Entity` return in REST |
+| **Total** | | **43** | **0 Failures · `89.55%` Line Coverage** |
 
 ---
 
@@ -703,7 +713,7 @@ AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_
 | **Console Operacional Zero-Build** | Console web industrial em paleta charcoal neutra servido pelo próprio Spring Boot (`src/main/resources/static/`) com KPIs ao vivo, botões de demo/idempotência/poison-pill, upload via Presigned PUT, DLQ redrive e download de PDF/CSV |
 | **Infraestrutura como Código (Terraform)** | Módulos em `infra/terraform/` provisionando buckets **S3** privados criptografados com lifecycle, **SQS + DLQ** com policy least-privilege, **RDS PostgreSQL 16**, **ECS Fargate** com autoscaling por fila SQS e **IAM least-privilege + GitHub OIDC** |
 | **CI/CD sem Chaves Estáticas** | `.github/workflows/ci.yml` executando `./mvnw verify`, `terraform fmt -check`, `terraform validate`, build de imagem imutável no ECR e deploy no ECS Fargate via **OIDC** |
-| **Testes & Guardrails** | **32 / 32 testes passando** com zero warnings de compilação: **JUnit 5 + Mockito** (`@Nested`, `@ParameterizedTest`, `ArgumentCaptor`, `Clock.fixed`), testes integrados **Spring Boot 4 MockMvc** e **3 regras ArchUnit** |
+| **Testes & Quality Gates** | **43 testes Surefire** (`0` warnings com `-Werror`), **`89.55%` linhas / `88.89%` instruções no JaCoCo** (gate `>= 80%`), **10 regras ArchUnit** e **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
 
 ---
 
@@ -923,10 +933,10 @@ A entrega *at-least-once* da Amazon SQS é tratada em três camadas:
 <a id="pt-16-testes"></a>
 ## 16. Estratégia de Testes Automatizados
 
-`./mvnw test` executa **32 testes automatizados** (zero warnings):
-- **Unitários (JUnit 5 + Mockito):** `ReconciliationEngineTest` (8), `ReconciliationServiceTest` (9), `SqsReconciliationWorkerTest` (4), `OpenPdfReportGeneratorAdapterTest` (2) e `S3EventParserTest` (3).
-- **Integração ponta a ponta (Spring Boot 4 + MockMvc + Flyway):** `LedgerPulseIntegrationTest` (3 cenários completos incluindo Claim-Check, PDF, idempotência SHA-256, filtros `Specification`, DLQ + Redrive e 404 RFC 7807).
-- **Guardrails de Arquitetura (ArchUnit):** `CleanArchitectureTest` (3 regras travando isolamento de `domain`, `application` e `interfaces.rest`).
+`./mvnw verify` compila com `-Werror` (zero warnings), valida o gate **JaCoCo (`>= 80%`, observado `89.55%` linhas / `88.89%` instruções)** e executa **43 testes automatizados**:
+- **Unitários (JUnit 5 + Mockito):** `ReconciliationEngineTest` (8), `ReconciliationServiceTest` (10), `SqsReconciliationWorkerTest` (4), `RuntimeGuardFilterTest` (2), `OpenPdfReportGeneratorAdapterTest` (2) e `S3EventParserTest` (3).
+- **Integração ponta a ponta:** `LedgerPulseIntegrationTest` (3 cenários completos com Flyway V1–V2, `FAILED` persistido via `REQUIRES_NEW`, DLQ Redrive e ProblemDetail) + `AwsCloudIntegrationTest` (1 teste real com Testcontainers `PostgreSQL 16` + `LocalStack 4.0`).
+- **Guardrails de Arquitetura (ArchUnit):** `CleanArchitectureTest` (10 regras cobrindo isolamento de camadas, ausência de ciclos, proibição de `@Autowired` em campos, proibição de setters públicos em entidades e proibição de retorno de `@Entity` nos controllers).
 
 ---
 
