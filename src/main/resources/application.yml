@@ -34,7 +34,7 @@ management:
     health:
       probes:
         enabled: true
-      show-details: always
+      show-details: when_authorized
   tracing:
     sampling:
       probability: ${OTEL_SAMPLING_PROBABILITY:1.0}
@@ -68,6 +68,11 @@ ledgerpulse:
       max-messages-per-poll: 5
       visibility-timeout-seconds: 60
       max-receive-count: 3
+  security:
+    api-key: ${LEDGERPULSE_API_KEY:}
+    rate-limit-per-minute: ${LEDGERPULSE_RATE_LIMIT_PER_MIN:240}
+  demo:
+    enabled: ${LEDGERPULSE_DEMO_ENABLED:false}
 
 springdoc:
   swagger-ui:

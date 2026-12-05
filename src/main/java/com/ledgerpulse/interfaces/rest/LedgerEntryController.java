@@ -7,6 +7,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,13 +28,13 @@ import java.util.List;
 public class LedgerEntryController {
 
     public record CreateLedgerEntryRequest(
-            @NotBlank String tenantId,
-            @NotBlank String externalReference,
-            @NotNull Long amountCents,
-            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotBlank @Size(max = 64) String tenantId,
+            @NotBlank @Size(max = 128) String externalReference,
+            @NotNull @Positive Long amountCents,
+            @NotBlank @Pattern(regexp = "^[A-Za-z]{3}$", message = "must be a 3-letter ISO-4217 currency code") String currency,
             @NotNull LocalDate entryDate,
-            @NotBlank String channel,
-            @NotBlank String counterparty
+            @NotBlank @Size(max = 32) String channel,
+            @NotBlank @Size(max = 160) String counterparty
     ) {
     }
 

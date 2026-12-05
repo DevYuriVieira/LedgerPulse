@@ -3,7 +3,11 @@ package com.ledgerpulse.infrastructure.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "ledgerpulse")
-public record LedgerPulseProperties(Aws aws) {
+public record LedgerPulseProperties(
+        Aws aws,
+        Security security,
+        Demo demo
+) {
 
     public record Aws(
             String mode,
@@ -31,6 +35,17 @@ public record LedgerPulseProperties(Aws aws) {
             int maxMessagesPerPoll,
             int visibilityTimeoutSeconds,
             int maxReceiveCount
+    ) {
+    }
+
+    public record Security(
+            String apiKey,
+            int rateLimitPerMinute
+    ) {
+    }
+
+    public record Demo(
+            boolean enabled
     ) {
     }
 }

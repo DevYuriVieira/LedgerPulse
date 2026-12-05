@@ -12,6 +12,10 @@ management:
   tracing:
     export:
       enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
 
 logging:
   structured:
@@ -24,3 +28,5 @@ ledgerpulse:
     sqs:
       poll-enabled: true
       poll-delay-ms: 500
+  demo:
+    enabled: true
