@@ -1,0 +1,305 @@
+package com.ledgerpulse.application;
+
+import com.ledgerpulse.application.port.BatchRepositoryPort;
+import com.ledgerpulse.application.port.DiscrepancyRepositoryPort;
+import com.ledgerpulse.application.port.LedgerEntryRepositoryPort;
+import com.ledgerpulse.application.port.MetricsPort;
+import com.ledgerpulse.application.port.ReportGeneratorPort;
+import com.ledgerpulse.application.port.StoragePort;
+import com.ledgerpulse.application.port.StorageSettings;
+import com.ledgerpulse.domain.enums.BatchStatus;
+import com.ledgerpulse.domain.enums.DiscrepancyType;
+import com.ledgerpulse.domain.model.LedgerEntry;
+import com.ledgerpulse.domain.model.ReconciliationBatch;
+import com.ledgerpulse.domain.model.ReconciliationDiscrepancy;
+import com.ledgerpulse.domain.engine.CsvStatementParser;
+import com.ledgerpulse.domain.engine.ReconciliationEngine;
+import com.ledgerpulse.domain.engine.ReconciliationResult;
+import com.ledgerpulse.domain.exception.InvalidBatchStateException;
+import com.ledgerpulse.domain.exception.ResourceNotFoundException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ReconciliationServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-04T15:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+
+    @Mock
+    private BatchRepositoryPort batchRepository;
+
+    @Mock
+    private LedgerEntryRepositoryPort ledgerEntryRepository;
+
+    @Mock
+    private DiscrepancyRepositoryPort discrepancyRepository;
+
+    @Mock
+    private ReconciliationEngine engine;
+
+    @Mock
+    private CsvStatementParser csvParser;
+
+    @Mock
+    private ReportGeneratorPort reportGenerator;
+
+    @Mock
+    private StoragePort storagePort;
+
+    @Mock
+    private MetricsPort metrics;
+
+    private ReconciliationService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new ReconciliationService(
+                batchRepository,
+                ledgerEntryRepository,
+                discrepancyRepository,
+                engine,
+                csvParser,
+                reportGenerator,
+                storagePort,
+                new StorageSettings("statements-in", "reports-out", 15),
+                metrics,
+                FIXED_CLOCK,
+                Optional.empty()
+        );
+    }
+
+    @Nested
+    @DisplayName("createPresignedBatch")
+    class CreatePresignedBatchTests {
+
+        @Test
+        void createsBatchSanitizesFileNameAndReturnsPresignedUrl() {
+            when(storagePort.createPresignedPutUrl(eq("statements-in"), any(), eq("text/csv"), eq(Duration.ofMinutes(15))))
+                    .thenReturn("https://s3.amazonaws.com/presigned-put");
+
+            ReconciliationService.PresignResult result = service.createPresignedBatch(
+                    "acme",
+                    LocalDate.of(2026, 12, 1),
+                    LocalDate.of(2026, 12, 4),
+                    "bank statement (dec).csv"
+            );
+
+            ArgumentCaptor<ReconciliationBatch> batchCaptor = ArgumentCaptor.forClass(ReconciliationBatch.class);
+            verify(batchRepository).save(batchCaptor.capture());
+
+            ReconciliationBatch saved = batchCaptor.getValue();
+            assertThat(saved.getStatus()).isEqualTo(BatchStatus.AWAITING_UPLOAD);
+            assertThat(saved.getFileName()).isEqualTo("bank_statement__dec_.csv");
+            assertThat(result.uploadUrl()).isEqualTo("https://s3.amazonaws.com/presigned-put");
+            assertThat(result.expiresInMinutes()).isEqualTo(15);
+        }
+
+        @Test
+        void rejectsInvertedDateRange() {
+            assertThatThrownBy(() -> service.createPresignedBatch(
+                    "acme",
+                    LocalDate.of(2026, 12, 5),
+                    LocalDate.of(2026, 12, 1),
+                    "statement.csv"
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("periodEnd");
+
+            verifyNoInteractions(batchRepository, storagePort);
+        }
+    }
+
+    @Nested
+    @DisplayName("processS3Object")
+    class ProcessS3ObjectTests {
+
+        @Test
+        void reconcilesBatchUploadsReportsAndRecordsMetrics() throws Exception {
+            UUID batchId = UUID.randomUUID();
+            String s3Key = "tenants/acme/batches/" + batchId + "/statement.csv";
+            ReconciliationBatch batch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "statement.csv", s3Key, null
+            );
+            String sha = "a".repeat(64);
+            LedgerEntry entry = new LedgerEntry(UUID.randomUUID(), "acme", "TXN-1", 10000L, "BRL", LocalDate.of(2026, 12, 1), "PIX", "Partner");
+            ReconciliationDiscrepancy discrepancy = new ReconciliationDiscrepancy(
+                    batchId, "TXN-2", DiscrepancyType.MISSING_IN_LEDGER, null, 5000L, 5000L, "BRL", LocalDate.of(2026, 12, 2), "Missing"
+            );
+            ReconciliationResult engineResult = new ReconciliationResult(sha, 2, 1, 1, 10000L, 5000L, List.of(discrepancy));
+
+            when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
+            when(storagePort.getObjectStream("statements-in", s3Key))
+                    .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)))
+                    .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)));
+            when(csvParser.computeSha256(any())).thenReturn(sha);
+            when(batchRepository.findByTenantIdAndFileSha256("acme", sha)).thenReturn(Optional.empty());
+            when(ledgerEntryRepository.findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(
+                    "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4)
+            )).thenReturn(List.of(entry));
+            when(engine.reconcile(eq(batchId), eq(List.of(entry)), any())).thenReturn(engineResult);
+            when(reportGenerator.generatePdf(batch, engineResult)).thenReturn("PDF".getBytes(StandardCharsets.UTF_8));
+            when(reportGenerator.generateCsv(batch, List.of(discrepancy))).thenReturn("CSV".getBytes(StandardCharsets.UTF_8));
+
+            ReconciliationBatch result = service.processS3Object("statements-in", s3Key, "00-traceid-spanid-01");
+
+            assertThat(result.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(result.getFileSha256()).isEqualTo(sha);
+            assertThat(result.getCompletedAt()).isEqualTo(FIXED_NOW);
+            assertThat(result.getTraceId()).isEqualTo("00-traceid-spanid-01");
+            verify(discrepancyRepository).deleteByBatchId(batchId);
+            verify(discrepancyRepository).saveAll(List.of(discrepancy));
+            verify(storagePort).putObject(eq("reports-out"), eq("tenants/acme/reports/" + batchId + "/reconciliation-report.pdf"), any(), eq("application/pdf"));
+            verify(storagePort).putObject(eq("reports-out"), eq("tenants/acme/reports/" + batchId + "/discrepancies.csv"), any(), eq("text/csv"));
+            verify(metrics).incrementDiscrepancy(DiscrepancyType.MISSING_IN_LEDGER);
+            verify(metrics).recordDuration(anyLong());
+            verify(metrics).incrementCompleted();
+        }
+
+        @Test
+        void deduplicatesWhenIdenticalSha256AlreadyProcessedForTenant() throws Exception {
+            UUID originalId = UUID.randomUUID();
+            UUID duplicateId = UUID.randomUUID();
+            String s3Key = "tenants/acme/batches/" + duplicateId + "/copy.csv";
+            String sha = "b".repeat(64);
+
+            ReconciliationBatch original = new ReconciliationBatch(
+                    originalId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "orig.csv", "orig-key", null
+            );
+            original.markCompleted(sha, 3, 3, 0, 30000L, 0L, "pdf-orig", "csv-orig", 12L, FIXED_NOW);
+
+            ReconciliationBatch duplicate = new ReconciliationBatch(
+                    duplicateId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "copy.csv", s3Key, null
+            );
+
+            when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(duplicate));
+            when(storagePort.getObjectStream("statements-in", s3Key))
+                    .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)));
+            when(csvParser.computeSha256(any())).thenReturn(sha);
+            when(batchRepository.findByTenantIdAndFileSha256("acme", sha)).thenReturn(Optional.of(original));
+
+            ReconciliationBatch result = service.processS3Object("statements-in", s3Key, null);
+
+            assertThat(result.getStatus()).isEqualTo(BatchStatus.DEDUPLICATED);
+            assertThat(result.getReportPdfS3Key()).isEqualTo("pdf-orig");
+            assertThat(result.getReportCsvS3Key()).isEqualTo("csv-orig");
+            verifyNoInteractions(engine, reportGenerator, discrepancyRepository);
+            verify(metrics).incrementDeduped();
+            verify(metrics, never()).incrementCompleted();
+        }
+
+        @Test
+        void skipsAlreadyFinalizedBatchWithoutReprocessing() throws Exception {
+            UUID batchId = UUID.randomUUID();
+            String s3Key = "tenants/acme/batches/" + batchId + "/done.csv";
+            ReconciliationBatch batch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "done.csv", s3Key, null
+            );
+            batch.markCompleted("c".repeat(64), 1, 1, 0, 1000L, 0L, "pdf", "csv", 5L, FIXED_NOW);
+
+            when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
+
+            ReconciliationBatch result = service.processS3Object("statements-in", s3Key, null);
+
+            assertThat(result.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+            verifyNoInteractions(storagePort, engine, metrics);
+        }
+
+        @Test
+        void marksBatchFailedAndIncrementsFailureMetricOnError() throws Exception {
+            UUID batchId = UUID.randomUUID();
+            String s3Key = "tenants/acme/batches/" + batchId + "/bad.csv";
+            ReconciliationBatch batch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "bad.csv", s3Key, null
+            );
+
+            when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
+            when(storagePort.getObjectStream("statements-in", s3Key))
+                    .thenReturn(new ByteArrayInputStream("bad".getBytes(StandardCharsets.UTF_8)));
+            when(csvParser.computeSha256(any())).thenThrow(new IOException("S3 stream interrupted"));
+
+            assertThatThrownBy(() -> service.processS3Object("statements-in", s3Key, null))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("S3 stream interrupted");
+
+            assertThat(batch.getStatus()).isEqualTo(BatchStatus.FAILED);
+            assertThat(batch.getErrorMessage()).isEqualTo("S3 stream interrupted");
+            verify(batchRepository, times(1)).save(batch);
+            verify(metrics).incrementFailed();
+        }
+
+        @Test
+        void throwsResourceNotFoundForUnregisteredS3Key() {
+            when(batchRepository.findByInputS3Key("unknown/key.csv")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.processS3Object("statements-in", "unknown/key.csv", null))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("getReportLinks")
+    class GetReportLinksTests {
+
+        @Test
+        void returnsPresignedGetUrlsForCompletedBatch() {
+            UUID batchId = UUID.randomUUID();
+            ReconciliationBatch batch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "ok.csv", "in-key", null
+            );
+            batch.markCompleted("d".repeat(64), 1, 1, 0, 1000L, 0L, "reports/r.pdf", "reports/r.csv", 10L, FIXED_NOW);
+
+            when(batchRepository.findById(batchId)).thenReturn(Optional.of(batch));
+            when(storagePort.createPresignedGetUrl("reports-out", "reports/r.pdf", Duration.ofMinutes(15)))
+                    .thenReturn("https://s3/pdf");
+            when(storagePort.createPresignedGetUrl("reports-out", "reports/r.csv", Duration.ofMinutes(15)))
+                    .thenReturn("https://s3/csv");
+
+            ReconciliationService.ReportLinks links = service.getReportLinks(batchId);
+
+            assertThat(links.pdfUrl()).isEqualTo("https://s3/pdf");
+            assertThat(links.csvUrl()).isEqualTo("https://s3/csv");
+            assertThat(links.expiresInMinutes()).isEqualTo(15);
+        }
+
+        @Test
+        void throwsInvalidBatchStateWhenReportsNotReady() {
+            UUID batchId = UUID.randomUUID();
+            ReconciliationBatch pending = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "pending.csv", "in-key", null
+            );
+            when(batchRepository.findById(batchId)).thenReturn(Optional.of(pending));
+
+            assertThatThrownBy(() -> service.getReportLinks(batchId))
+                    .isInstanceOf(InvalidBatchStateException.class);
+        }
+    }
+}
