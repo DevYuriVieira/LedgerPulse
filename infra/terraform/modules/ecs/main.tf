@@ -12,6 +12,34 @@ variable "queue_url" { type = string }
 variable "queue_name" { type = string }
 variable "dlq_url" { type = string }
 variable "db_endpoint" { type = string }
+variable "db_password_ssm_arn" { type = string }
+
+resource "aws_ecr_repository" "this" {
+  name                 = var.project_name
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "this" {
+  repository = aws_ecr_repository.this.name
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Retain last 15 immutable images"
+        selection = {
+          tagStatus   = "any"
+          countType   = "imageCountMoreThan"
+          countNumber = 15
+        }
+        action = { type = "expire" }
+      }
+    ]
+  })
+}
 
 resource "aws_ecs_cluster" "this" {
   name = "${var.project_name}-${var.environment}-cluster"
@@ -68,6 +96,12 @@ resource "aws_ecs_task_definition" "this" {
         { name = "LEDGERPULSE_SQS_QUEUE_URL", value = var.queue_url },
         { name = "LEDGERPULSE_SQS_DLQ_URL", value = var.dlq_url },
         { name = "SPRING_DATASOURCE_URL", value = "jdbc:postgresql://${var.db_endpoint}:5432/ledgerpulse" }
+      ]
+      secrets = [
+        {
+          name      = "SPRING_DATASOURCE_PASSWORD"
+          valueFrom = var.db_password_ssm_arn
+        }
       ]
       logConfiguration = {
         logDriver = "awslogs"
@@ -126,3 +160,8 @@ resource "aws_appautoscaling_policy" "sqs_backlog" {
 }
 
 output "cluster_name" { value = aws_ecs_cluster.this.name }
+output "service_name" { value = aws_ecs_service.this.name }
+output "service_arn" { value = aws_ecs_service.this.id }
+output "security_group_id" { value = aws_security_group.ecs.id }
+output "ecr_repository_arn" { value = aws_ecr_repository.this.arn }
+output "ecr_repository_url" { value = aws_ecr_repository.this.repository_url }

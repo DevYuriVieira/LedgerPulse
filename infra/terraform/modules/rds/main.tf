@@ -14,7 +14,7 @@ resource "aws_db_subnet_group" "this" {
 
 resource "aws_security_group" "rds" {
   name        = "${var.project_name}-${var.environment}-rds-sg"
-  description = "PostgreSQL access inside VPC"
+  description = "PostgreSQL access from ECS Fargate tasks inside VPC"
   vpc_id      = var.vpc_id
 
   egress {
@@ -25,21 +25,29 @@ resource "aws_security_group" "rds" {
   }
 }
 
+resource "aws_ssm_parameter" "db_password" {
+  name  = "/${var.project_name}/${var.environment}/db_password"
+  type  = "SecureString"
+  value = var.db_password
+}
+
 resource "aws_db_instance" "postgres" {
-  identifier             = "${var.project_name}-${var.environment}-pg"
-  engine                 = "postgres"
-  engine_version         = "16.4"
-  instance_class         = "db.t4g.micro"
-  allocated_storage      = 20
-  storage_encrypted      = true
-  db_name                = "ledgerpulse"
-  username               = "ledgerpulse"
-  password               = var.db_password
-  db_subnet_group_name   = aws_db_subnet_group.this.name
-  vpc_security_group_ids = [aws_security_group.rds.id]
-  publicly_accessible    = false
-  skip_final_snapshot    = true
+  identifier              = "${var.project_name}-${var.environment}-pg"
+  engine                  = "postgres"
+  engine_version          = "16.4"
+  instance_class          = "db.t4g.micro"
+  allocated_storage       = 20
+  storage_encrypted       = true
+  db_name                 = "ledgerpulse"
+  username                = "ledgerpulse"
+  password                = var.db_password
+  db_subnet_group_name    = aws_db_subnet_group.this.name
+  vpc_security_group_ids  = [aws_security_group.rds.id]
+  publicly_accessible     = false
+  skip_final_snapshot     = true
   backup_retention_period = 7
 }
 
 output "db_endpoint" { value = aws_db_instance.postgres.address }
+output "security_group_id" { value = aws_security_group.rds.id }
+output "db_password_ssm_arn" { value = aws_ssm_parameter.db_password.arn }

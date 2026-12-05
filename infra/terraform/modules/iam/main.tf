@@ -1,10 +1,14 @@
 variable "project_name" { type = string }
 variable "environment" { type = string }
+variable "aws_region" { type = string }
 variable "input_bucket_arn" { type = string }
 variable "output_bucket_arn" { type = string }
 variable "queue_arn" { type = string }
 variable "dlq_arn" { type = string }
+variable "db_password_ssm_arn" { type = string }
 variable "github_repository" { type = string }
+
+data "aws_caller_identity" "current" {}
 
 data "aws_iam_policy_document" "ecs_assume" {
   statement {
@@ -24,6 +28,21 @@ resource "aws_iam_role" "ecs_execution" {
 resource "aws_iam_role_policy_attachment" "ecs_execution" {
   role       = aws_iam_role.ecs_execution.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+data "aws_iam_policy_document" "ecs_execution_secrets" {
+  statement {
+    sid       = "ReadDatabasePasswordSecret"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameters", "kms:Decrypt"]
+    resources = [var.db_password_ssm_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ecs_execution_secrets" {
+  name   = "${var.project_name}-${var.environment}-execution-secrets"
+  role   = aws_iam_role.ecs_execution.id
+  policy = data.aws_iam_policy_document.ecs_execution_secrets.json
 }
 
 resource "aws_iam_role" "ecs_task" {
@@ -99,19 +118,30 @@ resource "aws_iam_role" "github_deploy" {
 
 data "aws_iam_policy_document" "github_deploy_policy" {
   statement {
-    sid    = "PushImageAndRolloutEcs"
+    sid       = "EcrAuthToken"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "PushImmutableImageToProjectRepository"
     effect = "Allow"
     actions = [
-      "ecr:GetAuthorizationToken",
       "ecr:BatchCheckLayerAvailability",
       "ecr:PutImage",
       "ecr:InitiateLayerUpload",
       "ecr:UploadLayerPart",
-      "ecr:CompleteLayerUpload",
-      "ecs:UpdateService",
-      "ecs:DescribeServices"
+      "ecr:CompleteLayerUpload"
     ]
-    resources = ["*"]
+    resources = ["arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.project_name}"]
+  }
+
+  statement {
+    sid       = "RolloutScopedEcsService"
+    effect    = "Allow"
+    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
+    resources = ["arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${var.project_name}-${var.environment}-cluster/${var.project_name}-${var.environment}-service"]
   }
 }
 

@@ -23,7 +23,7 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Run unit and integration tests
+      - name: Run Maven verify with JaCoCo gate and Testcontainers
         run: ./mvnw verify -B
 
   terraform-validate:
@@ -66,15 +66,18 @@ jobs:
       - name: Build and push immutable container image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ledgerpulse
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'ledgerpulse' }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
       - name: Force new ECS Fargate deployment
+        env:
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER || 'ledgerpulse-prod-cluster' }}
+          ECS_SERVICE: ${{ vars.ECS_SERVICE || 'ledgerpulse-prod-service' }}
         run: |
           aws ecs update-service \
-            --cluster ledgerpulse-cluster \
-            --service ledgerpulse-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
             --force-new-deployment
