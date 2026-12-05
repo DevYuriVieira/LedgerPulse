@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LedgerPulse | Cloud-Native Financial Reconciliation Console</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>LedgerPulse</h1>
+        <p>Spring Boot 4.2.0 / Java 21 / S3 Event Notification -> SQS / OpenTelemetry</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill" id="queue-pill">SQS: 0</span>
+      <span class="pill" id="dlq-pill">DLQ: 0</span>
+      <a class="pill pill-link" href="/swagger-ui.html" target="_blank" rel="noreferrer">OpenAPI</a>
+      <a class="pill pill-link" href="/actuator/prometheus" target="_blank" rel="noreferrer">Prometheus</a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="kpi-strip">
+      <article class="kpi-card">
+        <span class="kpi-label">RECONCILED BATCHES</span>
+        <strong class="kpi-value" id="kpi-batches">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">MATCHED VOLUME (BRL)</span>
+        <strong class="kpi-value kpi-ok" id="kpi-matched">0.00</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">OPEN DISCREPANCIES</span>
+        <strong class="kpi-value kpi-warn" id="kpi-discrepancies">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">DEDUPED / FAILED</span>
+        <strong class="kpi-value" id="kpi-dedup-fail">0 / 0</strong>
+      </article>
+    </section>
+
+    <section class="control-grid">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Pipeline Controls</h2>
+          <span class="mono-tag">tenant: acme-fintech</span>
+        </div>
+        <div class="action-row">
+          <button class="btn btn-ok" id="btn-demo">Run Demo Batch</button>
+          <button class="btn btn-primary" id="btn-dedup">Test Idempotency (Duplicate)</button>
+          <button class="btn btn-danger" id="btn-poison">Trigger Poison Pill -> DLQ</button>
+          <button class="btn btn-warn" id="btn-redrive">Redrive DLQ</button>
+        </div>
+        <form class="upload-bar" id="upload-form">
+          <input type="file" id="csv-file" accept=".csv,text/csv" required>
+          <button class="btn btn-neutral" type="submit">Upload via S3 Presigned PUT</button>
+        </form>
+        <p class="status-line" id="status-line">Ready. S3 ObjectCreated events trigger asynchronous SQS reconciliation.</p>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Dead-Letter Queue</h2>
+          <span class="mono-tag">maxReceiveCount = 3</span>
+        </div>
+        <div class="dlq-list" id="dlq-list">
+          <p class="empty-note">DLQ is empty.</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Reconciliation Batches</h2>
+        <button class="btn btn-sm btn-neutral" id="btn-refresh">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Batch ID</th>
+              <th>File</th>
+              <th>Status</th>
+              <th>Rows</th>
+              <th>Matched</th>
+              <th>Discrepancies</th>
+              <th>Net Delta</th>
+              <th>Latency</th>
+              <th>Reports</th>
+            </tr>
+          </thead>
+          <tbody id="batches-tbody">
+            <tr><td colspan="9" class="empty-note">No batches yet. Click "Run Demo Batch" to start.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="discrepancies-panel">
+      <div class="panel-head">
+        <h2 id="discrepancies-title">Discrepancy Inspector</h2>
+        <span class="mono-tag" id="selected-sha">Select a batch above</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Type</th>
+              <th>Ledger</th>
+              <th>Statement</th>
+              <th>Delta</th>
+              <th>Date</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="discrepancies-tbody">
+            <tr><td colspan="7" class="empty-note">Select a reconciled batch to inspect discrepancies.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
