@@ -7,16 +7,15 @@ import com.ledgerpulse.application.port.MetricsPort;
 import com.ledgerpulse.application.port.ReportGeneratorPort;
 import com.ledgerpulse.application.port.StoragePort;
 import com.ledgerpulse.application.port.StorageSettings;
+import com.ledgerpulse.domain.engine.ReconciliationEngine;
+import com.ledgerpulse.domain.engine.ReconciliationResult;
 import com.ledgerpulse.domain.enums.BatchStatus;
 import com.ledgerpulse.domain.enums.DiscrepancyType;
+import com.ledgerpulse.domain.exception.InvalidBatchStateException;
+import com.ledgerpulse.domain.exception.ResourceNotFoundException;
 import com.ledgerpulse.domain.model.LedgerEntry;
 import com.ledgerpulse.domain.model.ReconciliationBatch;
 import com.ledgerpulse.domain.model.ReconciliationDiscrepancy;
-import com.ledgerpulse.domain.engine.CsvStatementParser;
-import com.ledgerpulse.domain.engine.ReconciliationEngine;
-import com.ledgerpulse.domain.engine.ReconciliationResult;
-import com.ledgerpulse.domain.exception.InvalidBatchStateException;
-import com.ledgerpulse.domain.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -44,7 +44,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -68,9 +67,6 @@ class ReconciliationServiceTest {
     private ReconciliationEngine engine;
 
     @Mock
-    private CsvStatementParser csvParser;
-
-    @Mock
     private ReportGeneratorPort reportGenerator;
 
     @Mock
@@ -78,6 +74,9 @@ class ReconciliationServiceTest {
 
     @Mock
     private MetricsPort metrics;
+
+    @Mock
+    private BatchFailureRecorder failureRecorder;
 
     private ReconciliationService service;
 
@@ -88,11 +87,11 @@ class ReconciliationServiceTest {
                 ledgerEntryRepository,
                 discrepancyRepository,
                 engine,
-                csvParser,
                 reportGenerator,
                 storagePort,
                 new StorageSettings("statements-in", "reports-out", 15),
                 metrics,
+                failureRecorder,
                 FIXED_CLOCK,
                 Optional.empty()
         );
@@ -143,7 +142,7 @@ class ReconciliationServiceTest {
     class ProcessS3ObjectTests {
 
         @Test
-        void reconcilesBatchUploadsReportsAndRecordsMetrics() throws Exception {
+        void reconcilesSinglePassUploadsSignedReportsAndRecordsMetrics() throws Exception {
             UUID batchId = UUID.randomUUID();
             String s3Key = "tenants/acme/batches/" + batchId + "/statement.csv";
             ReconciliationBatch batch = new ReconciliationBatch(
@@ -158,9 +157,7 @@ class ReconciliationServiceTest {
 
             when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
             when(storagePort.getObjectStream("statements-in", s3Key))
-                    .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)))
                     .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)));
-            when(csvParser.computeSha256(any())).thenReturn(sha);
             when(batchRepository.findByTenantIdAndFileSha256("acme", sha)).thenReturn(Optional.empty());
             when(ledgerEntryRepository.findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(
                     "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4)
@@ -173,8 +170,10 @@ class ReconciliationServiceTest {
 
             assertThat(result.getStatus()).isEqualTo(BatchStatus.COMPLETED);
             assertThat(result.getFileSha256()).isEqualTo(sha);
+            assertThat(result.getReportPdfSha256()).hasSize(64);
             assertThat(result.getCompletedAt()).isEqualTo(FIXED_NOW);
             assertThat(result.getTraceId()).isEqualTo("00-traceid-spanid-01");
+            verify(storagePort).getObjectStream("statements-in", s3Key);
             verify(discrepancyRepository).deleteByBatchId(batchId);
             verify(discrepancyRepository).saveAll(List.of(discrepancy));
             verify(storagePort).putObject(eq("reports-out"), eq("tenants/acme/reports/" + batchId + "/reconciliation-report.pdf"), any(), eq("application/pdf"));
@@ -190,30 +189,69 @@ class ReconciliationServiceTest {
             UUID duplicateId = UUID.randomUUID();
             String s3Key = "tenants/acme/batches/" + duplicateId + "/copy.csv";
             String sha = "b".repeat(64);
+            String pdfSha = "f".repeat(64);
 
             ReconciliationBatch original = new ReconciliationBatch(
                     originalId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "orig.csv", "orig-key", null
             );
-            original.markCompleted(sha, 3, 3, 0, 30000L, 0L, "pdf-orig", "csv-orig", 12L, FIXED_NOW);
+            original.markCompleted(sha, 3, 3, 0, 30000L, 0L, "pdf-orig", pdfSha, "csv-orig", 12L, FIXED_NOW);
 
             ReconciliationBatch duplicate = new ReconciliationBatch(
                     duplicateId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "copy.csv", s3Key, null
             );
 
             when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(duplicate));
+            when(ledgerEntryRepository.findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(
+                    "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4)
+            )).thenReturn(List.of());
             when(storagePort.getObjectStream("statements-in", s3Key))
                     .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)));
-            when(csvParser.computeSha256(any())).thenReturn(sha);
+            when(engine.reconcile(eq(duplicateId), eq(List.of()), any()))
+                    .thenReturn(new ReconciliationResult(sha, 3, 3, 0, 30000L, 0L, List.of()));
             when(batchRepository.findByTenantIdAndFileSha256("acme", sha)).thenReturn(Optional.of(original));
 
             ReconciliationBatch result = service.processS3Object("statements-in", s3Key, null);
 
             assertThat(result.getStatus()).isEqualTo(BatchStatus.DEDUPLICATED);
             assertThat(result.getReportPdfS3Key()).isEqualTo("pdf-orig");
+            assertThat(result.getReportPdfSha256()).isEqualTo(pdfSha);
             assertThat(result.getReportCsvS3Key()).isEqualTo("csv-orig");
-            verifyNoInteractions(engine, reportGenerator, discrepancyRepository);
+            verifyNoInteractions(reportGenerator, discrepancyRepository);
             verify(metrics).incrementDeduped();
             verify(metrics, never()).incrementCompleted();
+        }
+
+        @Test
+        void recoversConcurrentSha256RaceIntoDeduplicatedBatch() throws Exception {
+            UUID batchId = UUID.randomUUID();
+            String s3Key = "tenants/acme/batches/" + batchId + "/race.csv";
+            String sha = "e".repeat(64);
+            ReconciliationBatch batch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "race.csv", s3Key, null
+            );
+            ReconciliationBatch recoveredBatch = new ReconciliationBatch(
+                    batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "race.csv", s3Key, null
+            );
+            recoveredBatch.markDeduplicated(UUID.randomUUID(), "pdf", "pdfsha", "csv", 5L, FIXED_NOW);
+
+            when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
+            when(ledgerEntryRepository.findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(any(), any(), any()))
+                    .thenReturn(List.of());
+            when(storagePort.getObjectStream("statements-in", s3Key))
+                    .thenReturn(new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)));
+            when(engine.reconcile(eq(batchId), eq(List.of()), any()))
+                    .thenReturn(new ReconciliationResult(sha, 1, 1, 0, 100L, 0L, List.of()));
+            when(batchRepository.findByTenantIdAndFileSha256("acme", sha)).thenReturn(Optional.empty());
+            when(reportGenerator.generatePdf(any(), any())).thenReturn("PDF".getBytes(StandardCharsets.UTF_8));
+            when(reportGenerator.generateCsv(any(), any())).thenReturn("CSV".getBytes(StandardCharsets.UTF_8));
+            when(batchRepository.saveAndFlush(batch)).thenThrow(new DataIntegrityViolationException("uq_batch_tenant_sha256"));
+            when(failureRecorder.tryRecoverConcurrentDeduplication(eq(batchId), eq("acme"), eq(sha), anyLong()))
+                    .thenReturn(Optional.of(recoveredBatch));
+
+            ReconciliationBatch result = service.processS3Object("statements-in", s3Key, null);
+
+            assertThat(result.getStatus()).isEqualTo(BatchStatus.DEDUPLICATED);
+            verify(failureRecorder, never()).recordFailure(any(), any());
         }
 
         @Test
@@ -223,7 +261,7 @@ class ReconciliationServiceTest {
             ReconciliationBatch batch = new ReconciliationBatch(
                     batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "done.csv", s3Key, null
             );
-            batch.markCompleted("c".repeat(64), 1, 1, 0, 1000L, 0L, "pdf", "csv", 5L, FIXED_NOW);
+            batch.markCompleted("c".repeat(64), 1, 1, 0, 1000L, 0L, "pdf", "pdfsha", "csv", 5L, FIXED_NOW);
 
             when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
 
@@ -234,7 +272,7 @@ class ReconciliationServiceTest {
         }
 
         @Test
-        void marksBatchFailedAndIncrementsFailureMetricOnError() throws Exception {
+        void delegatesFailurePersistenceToRequiresNewRecorderOnError() throws Exception {
             UUID batchId = UUID.randomUUID();
             String s3Key = "tenants/acme/batches/" + batchId + "/bad.csv";
             ReconciliationBatch batch = new ReconciliationBatch(
@@ -242,18 +280,17 @@ class ReconciliationServiceTest {
             );
 
             when(batchRepository.findByInputS3Key(s3Key)).thenReturn(Optional.of(batch));
+            when(ledgerEntryRepository.findByTenantIdAndEntryDateBetweenOrderByEntryDateAscExternalReferenceAsc(any(), any(), any()))
+                    .thenReturn(List.of());
             when(storagePort.getObjectStream("statements-in", s3Key))
                     .thenReturn(new ByteArrayInputStream("bad".getBytes(StandardCharsets.UTF_8)));
-            when(csvParser.computeSha256(any())).thenThrow(new IOException("S3 stream interrupted"));
+            when(engine.reconcile(eq(batchId), eq(List.of()), any())).thenThrow(new IOException("S3 stream interrupted"));
 
             assertThatThrownBy(() -> service.processS3Object("statements-in", s3Key, null))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("S3 stream interrupted");
 
-            assertThat(batch.getStatus()).isEqualTo(BatchStatus.FAILED);
-            assertThat(batch.getErrorMessage()).isEqualTo("S3 stream interrupted");
-            verify(batchRepository, times(1)).save(batch);
-            verify(metrics).incrementFailed();
+            verify(failureRecorder).recordFailure(batchId, "S3 stream interrupted");
         }
 
         @Test
@@ -270,12 +307,12 @@ class ReconciliationServiceTest {
     class GetReportLinksTests {
 
         @Test
-        void returnsPresignedGetUrlsForCompletedBatch() {
+        void returnsPresignedGetUrlsAndPdfShaForCompletedBatch() {
             UUID batchId = UUID.randomUUID();
             ReconciliationBatch batch = new ReconciliationBatch(
                     batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "ok.csv", "in-key", null
             );
-            batch.markCompleted("d".repeat(64), 1, 1, 0, 1000L, 0L, "reports/r.pdf", "reports/r.csv", 10L, FIXED_NOW);
+            batch.markCompleted("d".repeat(64), 1, 1, 0, 1000L, 0L, "reports/r.pdf", "9".repeat(64), "reports/r.csv", 10L, FIXED_NOW);
 
             when(batchRepository.findById(batchId)).thenReturn(Optional.of(batch));
             when(storagePort.createPresignedGetUrl("reports-out", "reports/r.pdf", Duration.ofMinutes(15)))
@@ -286,6 +323,7 @@ class ReconciliationServiceTest {
             ReconciliationService.ReportLinks links = service.getReportLinks(batchId);
 
             assertThat(links.pdfUrl()).isEqualTo("https://s3/pdf");
+            assertThat(links.reportPdfSha256()).isEqualTo("9".repeat(64));
             assertThat(links.csvUrl()).isEqualTo("https://s3/csv");
             assertThat(links.expiresInMinutes()).isEqualTo(15);
         }

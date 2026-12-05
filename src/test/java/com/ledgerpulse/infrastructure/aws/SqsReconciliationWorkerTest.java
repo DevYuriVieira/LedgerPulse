@@ -112,7 +112,9 @@ class SqsReconciliationWorkerTest {
                         "",
                         new LedgerPulseProperties.S3("statements-in", "reports-out", 15),
                         new LedgerPulseProperties.Sqs("https://sqs/main", "https://sqs/dlq", pollEnabled, 1000, 5, 60, 3)
-                )
+                ),
+                new LedgerPulseProperties.Security("", 240),
+                new LedgerPulseProperties.Demo(false)
         );
     }
 }

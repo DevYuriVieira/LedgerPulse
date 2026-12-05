@@ -114,6 +114,7 @@ class LedgerPulseIntegrationTest {
         MvcResult reportsRes = mockMvc.perform(get("/api/v1/batches/" + batchId + "/reports"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pdfUrl").isNotEmpty())
+                .andExpect(jsonPath("$.reportPdfSha256").isNotEmpty())
                 .andExpect(jsonPath("$.csvUrl").isNotEmpty())
                 .andReturn();
 
@@ -168,11 +169,20 @@ class LedgerPulseIntegrationTest {
     }
 
     @Test
-    void routesPoisonPillToDlqAndSupportsRedrive() throws Exception {
-        mockMvc.perform(post("/api/v1/batches/demo/poison-pill?tenantId=acme"))
-                .andExpect(status().isAccepted());
+    void routesPoisonPillToDlqPersistsFailedStatusAndSupportsRedrive() throws Exception {
+        MvcResult poisonRes = mockMvc.perform(post("/api/v1/batches/demo/poison-pill?tenantId=acme"))
+                .andExpect(status().isAccepted())
+                .andReturn();
+
+        UUID poisonBatchId = UUID.fromString(
+                objectMapper.readTree(poisonRes.getResponse().getContentAsString()).path("batchId").asString()
+        );
 
         drainQueue(5);
+
+        ReconciliationBatch failedBatch = batchRepository.findById(poisonBatchId).orElseThrow();
+        assertThat(failedBatch.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(failedBatch.getErrorMessage()).contains("Invalid CSV header");
 
         mockMvc.perform(get("/api/v1/dlq"))
                 .andExpect(status().isOk())
@@ -188,10 +198,26 @@ class LedgerPulseIntegrationTest {
     }
 
     @Test
-    void returnsProblemDetail404WhenBatchDoesNotExist() throws Exception {
+    void returnsProblemDetail404And400ValidationErrors() throws Exception {
         mockMvc.perform(get("/api/v1/batches/" + UUID.randomUUID()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Resource Not Found"));
+
+        mockMvc.perform(post("/api/v1/ledger-entries")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "tenantId": "acme",
+                                  "externalReference": "TXN-NEG",
+                                  "amountCents": -100,
+                                  "currency": "BRL",
+                                  "entryDate": "2026-12-01",
+                                  "channel": "PIX",
+                                  "counterparty": "Acme Partner"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Error"));
     }
 
     private void drainQueue(int maxPolls) {
