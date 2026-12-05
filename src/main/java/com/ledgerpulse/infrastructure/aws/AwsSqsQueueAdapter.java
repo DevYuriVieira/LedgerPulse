@@ -72,10 +72,11 @@ public class AwsSqsQueueAdapter implements QueuePort {
 
     @Override
     public void failMessage(QueueMessage message, String reason) {
+        int backoffSeconds = Math.min(30, Math.max(1, message.receiveCount()) * 5);
         sqsClient.changeMessageVisibility(ChangeMessageVisibilityRequest.builder()
                 .queueUrl(properties.aws().sqs().queueUrl())
                 .receiptHandle(message.receiptHandle())
-                .visibilityTimeout(0)
+                .visibilityTimeout(backoffSeconds)
                 .build());
     }
 
@@ -84,7 +85,7 @@ public class AwsSqsQueueAdapter implements QueuePort {
         List<Message> messages = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
                 .queueUrl(properties.aws().sqs().dlqUrl())
                 .maxNumberOfMessages(Math.min(maxMessages, 10))
-                .visibilityTimeout(0)
+                .visibilityTimeout(2)
                 .waitTimeSeconds(0)
                 .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
                 .messageAttributeNames("All")
