@@ -1,5 +1,15 @@
 let selectedBatchId = null;
 
+function escapeHtml(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function formatMoney(cents) {
   if (cents === null || cents === undefined) return "-";
   return (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -21,7 +31,7 @@ async function fetchJson(url, options = {}) {
 async function openReport(batchId, kind, event) {
   event.stopPropagation();
   try {
-    const links = await fetchJson(`/api/v1/batches/${batchId}/reports`);
+    const links = await fetchJson(`/api/v1/batches/${encodeURIComponent(batchId)}/reports`);
     const url = kind === "pdf" ? links.pdfUrl : links.csvUrl;
     window.open(url, "_blank", "noopener");
   } catch (err) {
@@ -38,24 +48,24 @@ async function selectBatch(batch) {
 
   const tbody = document.getElementById("discrepancies-tbody");
   try {
-    const items = await fetchJson(`/api/v1/batches/${batch.id}/discrepancies`);
+    const items = await fetchJson(`/api/v1/batches/${encodeURIComponent(batch.id)}/discrepancies`);
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-note">${batch.errorMessage || "No discrepancies recorded for this batch."}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-note">${escapeHtml(batch.errorMessage || "No discrepancies recorded for this batch.")}</td></tr>`;
       return;
     }
     tbody.innerHTML = items.map(d => `
       <tr>
-        <td class="mono">${d.externalReference}</td>
-        <td><span class="badge badge-${d.discrepancyType}">${d.discrepancyType}</span></td>
+        <td class="mono">${escapeHtml(d.externalReference)}</td>
+        <td><span class="badge badge-${escapeHtml(d.discrepancyType)}">${escapeHtml(d.discrepancyType)}</span></td>
         <td class="mono">${formatMoney(d.ledgerAmountCents)}</td>
         <td class="mono">${formatMoney(d.statementAmountCents)}</td>
         <td class="mono">${formatMoney(d.deltaCents)}</td>
-        <td class="mono">${d.entryDate || "-"}</td>
-        <td>${d.details}</td>
+        <td class="mono">${escapeHtml(d.entryDate || "-")}</td>
+        <td>${escapeHtml(d.details)}</td>
       </tr>
     `).join("");
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-note">Failed to load discrepancies: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-note">Failed to load discrepancies: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -90,8 +100,8 @@ async function refreshAll() {
     } else {
       dlqList.innerHTML = dlq.map(m => `
         <div class="dlq-item">
-          <div><strong>ID:</strong> ${m.messageId} (attempts: ${m.receiveCount})</div>
-          <div>${m.attributes?.lastError || "Poison pill message routed to DLQ"}</div>
+          <div><strong>ID:</strong> ${escapeHtml(m.messageId)} (attempts: ${escapeHtml(m.receiveCount)})</div>
+          <div>${escapeHtml(m.attributes?.lastError || "Poison pill message routed to DLQ")}</div>
         </div>
       `).join("");
     }
@@ -101,10 +111,10 @@ async function refreshAll() {
       tbody.innerHTML = `<tr><td colspan="9" class="empty-note">No batches yet. Click "Run Demo Batch" to start.</td></tr>`;
     } else {
       tbody.innerHTML = batches.map(b => `
-        <tr class="${b.id === selectedBatchId ? "selected" : ""}" data-id="${b.id}">
-          <td class="mono">${b.id.slice(0, 8)}</td>
-          <td class="mono">${b.fileName}</td>
-          <td><span class="badge badge-${b.status}">${b.status}</span></td>
+        <tr class="${b.id === selectedBatchId ? "selected" : ""}" data-id="${escapeHtml(b.id)}">
+          <td class="mono">${escapeHtml(b.id.slice(0, 8))}</td>
+          <td class="mono">${escapeHtml(b.fileName)}</td>
+          <td><span class="badge badge-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td>
           <td class="mono">${b.totalRows}</td>
           <td class="mono">${b.matchedCount}</td>
           <td class="mono">${b.discrepancyCount}</td>
@@ -113,16 +123,23 @@ async function refreshAll() {
           <td>
             ${b.reportPdfS3Key ? `
               <span class="report-links">
-                <a class="report-link" href="#" onclick="openReport('${b.id}', 'pdf', event)">PDF</a>
-                <a class="report-link" href="#" onclick="openReport('${b.id}', 'csv', event)">CSV</a>
+                <a class="report-link" href="#" data-report-id="${escapeHtml(b.id)}" data-report-kind="pdf">PDF</a>
+                <a class="report-link" href="#" data-report-id="${escapeHtml(b.id)}" data-report-kind="csv">CSV</a>
               </span>
             ` : "-"}
           </td>
         </tr>
       `).join("");
 
+      tbody.querySelectorAll("a[data-report-id]").forEach(link => {
+        link.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          openReport(link.dataset.reportId, link.dataset.reportKind, ev);
+        });
+      });
+
       batches.forEach(b => {
-        const row = tbody.querySelector(`tr[data-id="${b.id}"]`);
+        const row = tbody.querySelector(`tr[data-id="${CSS.escape(b.id)}"]`);
         if (row) {
           row.addEventListener("click", () => {
             selectBatch(b);
@@ -211,6 +228,5 @@ document.getElementById("upload-form").addEventListener("submit", async (e) => {
   }
 });
 
-window.openReport = openReport;
 refreshAll();
 setInterval(refreshAll, 3000);
