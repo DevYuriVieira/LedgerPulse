@@ -1,7 +1,19 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
-variable "vpc_id" { type = string }
-variable "private_subnet_ids" { type = list(string) }
+variable "project_name" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+variable "vpc_id" {
+  type = string
+}
+
+variable "private_subnet_ids" {
+  type = list(string)
+}
+
 variable "db_password" {
   type      = string
   sensitive = true
@@ -48,6 +60,14 @@ resource "aws_db_instance" "postgres" {
   backup_retention_period = 7
 }
 
-output "db_endpoint" { value = aws_db_instance.postgres.address }
-output "security_group_id" { value = aws_security_group.rds.id }
-output "db_password_ssm_arn" { value = aws_ssm_parameter.db_password.arn }
+output "db_endpoint" {
+  value = aws_db_instance.postgres.address
+}
+
+output "security_group_id" {
+  value = aws_security_group.rds.id
+}
+
+output "db_password_ssm_arn" {
+  value = aws_ssm_parameter.db_password.arn
+}

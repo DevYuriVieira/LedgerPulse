@@ -1,5 +1,10 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
+variable "project_name" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
 
 resource "aws_s3_bucket" "input" {
   bucket = "${var.project_name}-${var.environment}-statements-in"
@@ -58,8 +63,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "input" {
   }
 }
 
-output "input_bucket_id" { value = aws_s3_bucket.input.id }
-output "input_bucket_name" { value = aws_s3_bucket.input.bucket }
-output "input_bucket_arn" { value = aws_s3_bucket.input.arn }
-output "output_bucket_name" { value = aws_s3_bucket.output.bucket }
-output "output_bucket_arn" { value = aws_s3_bucket.output.arn }
+output "input_bucket_id" {
+  value = aws_s3_bucket.input.id
+}
+
+output "input_bucket_name" {
+  value = aws_s3_bucket.input.bucket
+}
+
+output "input_bucket_arn" {
+  value = aws_s3_bucket.input.arn
+}
+
+output "output_bucket_name" {
+  value = aws_s3_bucket.output.bucket
+}
+
+output "output_bucket_arn" {
+  value = aws_s3_bucket.output.arn
+}

@@ -1,6 +1,14 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
-variable "input_bucket_arn" { type = string }
+variable "project_name" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+variable "input_bucket_arn" {
+  type = string
+}
 
 resource "aws_sqs_queue" "dlq" {
   name                      = "${var.project_name}-${var.environment}-reconciliation-dlq"
@@ -53,9 +61,26 @@ resource "aws_sqs_queue_policy" "main" {
   policy    = data.aws_iam_policy_document.allow_s3_notify.json
 }
 
-output "queue_url" { value = aws_sqs_queue.main.url }
-output "queue_arn" { value = aws_sqs_queue.main.arn }
-output "queue_name" { value = aws_sqs_queue.main.name }
-output "dlq_url" { value = aws_sqs_queue.dlq.url }
-output "dlq_arn" { value = aws_sqs_queue.dlq.arn }
-output "queue_policy_id" { value = aws_sqs_queue_policy.main.id }
+output "queue_url" {
+  value = aws_sqs_queue.main.url
+}
+
+output "queue_arn" {
+  value = aws_sqs_queue.main.arn
+}
+
+output "queue_name" {
+  value = aws_sqs_queue.main.name
+}
+
+output "dlq_url" {
+  value = aws_sqs_queue.dlq.url
+}
+
+output "dlq_arn" {
+  value = aws_sqs_queue.dlq.arn
+}
+
+output "queue_policy_id" {
+  value = aws_sqs_queue_policy.main.id
+}

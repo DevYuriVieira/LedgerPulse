@@ -1,18 +1,62 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
-variable "aws_region" { type = string }
-variable "vpc_id" { type = string }
-variable "private_subnet_ids" { type = list(string) }
-variable "container_image" { type = string }
-variable "execution_role_arn" { type = string }
-variable "task_role_arn" { type = string }
-variable "input_bucket_name" { type = string }
-variable "output_bucket_name" { type = string }
-variable "queue_url" { type = string }
-variable "queue_name" { type = string }
-variable "dlq_url" { type = string }
-variable "db_endpoint" { type = string }
-variable "db_password_ssm_arn" { type = string }
+variable "project_name" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+variable "aws_region" {
+  type = string
+}
+
+variable "vpc_id" {
+  type = string
+}
+
+variable "private_subnet_ids" {
+  type = list(string)
+}
+
+variable "container_image" {
+  type = string
+}
+
+variable "execution_role_arn" {
+  type = string
+}
+
+variable "task_role_arn" {
+  type = string
+}
+
+variable "input_bucket_name" {
+  type = string
+}
+
+variable "output_bucket_name" {
+  type = string
+}
+
+variable "queue_url" {
+  type = string
+}
+
+variable "queue_name" {
+  type = string
+}
+
+variable "dlq_url" {
+  type = string
+}
+
+variable "db_endpoint" {
+  type = string
+}
+
+variable "db_password_ssm_arn" {
+  type = string
+}
 
 resource "aws_ecr_repository" "this" {
   name                 = var.project_name
@@ -35,7 +79,9 @@ resource "aws_ecr_lifecycle_policy" "this" {
           countType   = "imageCountMoreThan"
           countNumber = 15
         }
-        action = { type = "expire" }
+        action = {
+          type = "expire"
+        }
       }
     ]
   })
@@ -159,9 +205,26 @@ resource "aws_appautoscaling_policy" "sqs_backlog" {
   }
 }
 
-output "cluster_name" { value = aws_ecs_cluster.this.name }
-output "service_name" { value = aws_ecs_service.this.name }
-output "service_arn" { value = aws_ecs_service.this.id }
-output "security_group_id" { value = aws_security_group.ecs.id }
-output "ecr_repository_arn" { value = aws_ecr_repository.this.arn }
-output "ecr_repository_url" { value = aws_ecr_repository.this.repository_url }
+output "cluster_name" {
+  value = aws_ecs_cluster.this.name
+}
+
+output "service_name" {
+  value = aws_ecs_service.this.name
+}
+
+output "service_arn" {
+  value = aws_ecs_service.this.id
+}
+
+output "security_group_id" {
+  value = aws_security_group.ecs.id
+}
+
+output "ecr_repository_arn" {
+  value = aws_ecr_repository.this.arn
+}
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.this.repository_url
+}

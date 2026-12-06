@@ -1,12 +1,38 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
-variable "aws_region" { type = string }
-variable "input_bucket_arn" { type = string }
-variable "output_bucket_arn" { type = string }
-variable "queue_arn" { type = string }
-variable "dlq_arn" { type = string }
-variable "db_password_ssm_arn" { type = string }
-variable "github_repository" { type = string }
+variable "project_name" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+}
+
+variable "aws_region" {
+  type = string
+}
+
+variable "input_bucket_arn" {
+  type = string
+}
+
+variable "output_bucket_arn" {
+  type = string
+}
+
+variable "queue_arn" {
+  type = string
+}
+
+variable "dlq_arn" {
+  type = string
+}
+
+variable "db_password_ssm_arn" {
+  type = string
+}
+
+variable "github_repository" {
+  type = string
+}
 
 data "aws_caller_identity" "current" {}
 
@@ -151,6 +177,14 @@ resource "aws_iam_role_policy" "github_deploy" {
   policy = data.aws_iam_policy_document.github_deploy_policy.json
 }
 
-output "ecs_execution_role_arn" { value = aws_iam_role.ecs_execution.arn }
-output "ecs_task_role_arn" { value = aws_iam_role.ecs_task.arn }
-output "github_deploy_role_arn" { value = aws_iam_role.github_deploy.arn }
+output "ecs_execution_role_arn" {
+  value = aws_iam_role.ecs_execution.arn
+}
+
+output "ecs_task_role_arn" {
+  value = aws_iam_role.ecs_task.arn
+}
+
+output "github_deploy_role_arn" {
+  value = aws_iam_role.github_deploy.arn
+}
