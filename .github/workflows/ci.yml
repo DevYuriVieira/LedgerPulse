@@ -24,7 +24,9 @@ jobs:
           cache: maven
 
       - name: Run Maven verify with JaCoCo gate and Testcontainers
-        run: ./mvnw verify -B
+        run: |
+          chmod +x mvnw
+          ./mvnw verify -B
 
   terraform-validate:
     runs-on: ubuntu-latest
