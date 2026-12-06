@@ -3,107 +3,165 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>LedgerPulse | Cloud-Native Financial Reconciliation Console</title>
+  <title>LedgerPulse | Reconciliation Operations</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
+  <aside class="sidebar">
     <div class="brand">
-      <span class="brand-dot"></span>
+      <div class="brand-mark">LP</div>
       <div>
-        <h1>LedgerPulse</h1>
-        <p>Spring Boot 4.2.0 / Java 21 / S3 Event Notification -> SQS / OpenTelemetry</p>
+        <strong>LedgerPulse</strong>
+        <span>Reconciliation Ops</span>
       </div>
     </div>
-    <div class="topbar-meta">
-      <span class="pill" id="queue-pill">SQS: 0</span>
-      <span class="pill" id="dlq-pill">DLQ: 0</span>
-      <a class="pill pill-link" href="/swagger-ui.html" target="_blank" rel="noreferrer">OpenAPI</a>
-      <a class="pill pill-link" href="/actuator/prometheus" target="_blank" rel="noreferrer">Prometheus</a>
-    </div>
-  </header>
 
-  <main class="shell">
-    <section class="kpi-strip">
-      <article class="kpi-card">
-        <span class="kpi-label">RECONCILED BATCHES</span>
+    <nav class="nav">
+      <span class="nav-label">Workspace</span>
+      <a class="nav-item active" href="#overview">Overview</a>
+      <a class="nav-item" href="#batches">Batches</a>
+      <a class="nav-item" href="#inspector">Discrepancies</a>
+      <a class="nav-item" href="#dlq">Dead-Letter Queue</a>
+      <span class="nav-label">Platform</span>
+      <a class="nav-item" href="/swagger-ui.html" target="_blank" rel="noreferrer">API Reference</a>
+      <a class="nav-item" href="/actuator/prometheus" target="_blank" rel="noreferrer">Metrics</a>
+      <a class="nav-item" href="/actuator/health" target="_blank" rel="noreferrer">Health</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="health-row">
+        <span>Main queue</span>
+        <strong id="queue-depth">0</strong>
+      </div>
+      <div class="health-row">
+        <span>DLQ depth</span>
+        <strong id="dlq-depth">0</strong>
+      </div>
+      <div class="health-row">
+        <span>Last sync</span>
+        <strong id="last-sync">-</strong>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar" id="overview">
+      <div>
+        <h1>Reconciliation Overview</h1>
+        <p>Ledger vs. bank statement matching for tenant <span class="tenant">acme-fintech</span></p>
+      </div>
+      <div class="topbar-actions">
+        <span class="live" id="live-indicator"><span class="live-dot"></span>Live</span>
+        <button class="btn btn-ghost" id="btn-refresh">Refresh</button>
+        <button class="btn btn-primary" id="btn-demo">New Demo Batch</button>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <article class="kpi">
+        <span class="kpi-label">Batches processed</span>
         <strong class="kpi-value" id="kpi-batches">0</strong>
+        <span class="kpi-sub" id="kpi-batches-sub">No activity yet</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">MATCHED VOLUME (BRL)</span>
-        <strong class="kpi-value kpi-ok" id="kpi-matched">0.00</strong>
+      <article class="kpi">
+        <span class="kpi-label">Matched volume</span>
+        <strong class="kpi-value" id="kpi-matched">R$ 0,00</strong>
+        <span class="kpi-sub" id="kpi-match-rate">Match rate -</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">OPEN DISCREPANCIES</span>
-        <strong class="kpi-value kpi-warn" id="kpi-discrepancies">0</strong>
+      <article class="kpi">
+        <span class="kpi-label">Open discrepancies</span>
+        <strong class="kpi-value" id="kpi-discrepancies">0</strong>
+        <span class="kpi-sub" id="kpi-delta">Net delta R$ 0,00</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">DEDUPED / FAILED</span>
-        <strong class="kpi-value" id="kpi-dedup-fail">0 / 0</strong>
+      <article class="kpi">
+        <span class="kpi-label">Pipeline exceptions</span>
+        <strong class="kpi-value" id="kpi-exceptions">0</strong>
+        <span class="kpi-sub" id="kpi-exceptions-sub">0 deduplicated, 0 failed</span>
       </article>
     </section>
 
-    <section class="control-grid">
-      <article class="panel">
-        <div class="panel-head">
-          <h2>Pipeline Controls</h2>
-          <span class="mono-tag">tenant: acme-fintech</span>
+    <section class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>Ingestion</h2>
+            <p>Statements go straight to S3 via presigned PUT. S3 events enqueue reconciliation on SQS.</p>
+          </div>
         </div>
-        <div class="action-row">
-          <button class="btn btn-ok" id="btn-demo">Run Demo Batch</button>
-          <button class="btn btn-primary" id="btn-dedup">Test Idempotency (Duplicate)</button>
-          <button class="btn btn-danger" id="btn-poison">Trigger Poison Pill -> DLQ</button>
-          <button class="btn btn-warn" id="btn-redrive">Redrive DLQ</button>
-        </div>
-        <form class="upload-bar" id="upload-form">
+        <ol class="flow">
+          <li><span class="flow-step">1</span>Presigned PUT</li>
+          <li><span class="flow-step">2</span>S3 ObjectCreated</li>
+          <li><span class="flow-step">3</span>SQS worker</li>
+          <li><span class="flow-step">4</span>PDF / CSV report</li>
+        </ol>
+        <form class="dropzone" id="upload-form">
+          <label for="csv-file" class="dropzone-label">
+            <strong id="file-name">Select a bank statement CSV</strong>
+            <span>external_reference, amount_cents, currency, entry_date</span>
+          </label>
           <input type="file" id="csv-file" accept=".csv,text/csv" required>
-          <button class="btn btn-neutral" type="submit">Upload via S3 Presigned PUT</button>
+          <button class="btn btn-primary" type="submit">Upload</button>
         </form>
-        <p class="status-line" id="status-line">Ready. S3 ObjectCreated events trigger asynchronous SQS reconciliation.</p>
+        <div class="scenario-row">
+          <span class="scenario-label">Resilience scenarios</span>
+          <button class="btn btn-ghost btn-sm" id="btn-dedup">Replay duplicate file</button>
+          <button class="btn btn-ghost btn-sm" id="btn-poison">Send malformed file</button>
+        </div>
+        <p class="status" id="status-line">Ready.</p>
       </article>
 
-      <article class="panel">
-        <div class="panel-head">
-          <h2>Dead-Letter Queue</h2>
-          <span class="mono-tag">maxReceiveCount = 3</span>
+      <article class="card" id="dlq">
+        <div class="card-head">
+          <div>
+            <h2>Dead-Letter Queue</h2>
+            <p>Messages exceeding 3 delivery attempts.</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-redrive" disabled>Redrive all</button>
         </div>
         <div class="dlq-list" id="dlq-list">
-          <p class="empty-note">DLQ is empty.</p>
+          <div class="empty">
+            <strong>Queue is healthy</strong>
+            <span>No messages awaiting redrive.</span>
+          </div>
         </div>
       </article>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Reconciliation Batches</h2>
-        <button class="btn btn-sm btn-neutral" id="btn-refresh">Refresh</button>
+    <section class="card" id="batches">
+      <div class="card-head">
+        <div>
+          <h2>Batches</h2>
+          <p>Select a batch to inspect its discrepancies.</p>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Batch ID</th>
-              <th>File</th>
+              <th>Statement</th>
               <th>Status</th>
-              <th>Rows</th>
-              <th>Matched</th>
-              <th>Discrepancies</th>
-              <th>Net Delta</th>
-              <th>Latency</th>
-              <th>Reports</th>
+              <th class="num">Rows</th>
+              <th>Match rate</th>
+              <th class="num">Discrepancies</th>
+              <th class="num">Net delta</th>
+              <th class="num">Latency</th>
+              <th class="num">Reports</th>
             </tr>
           </thead>
           <tbody id="batches-tbody">
-            <tr><td colspan="9" class="empty-note">No batches yet. Click "Run Demo Batch" to start.</td></tr>
+            <tr><td colspan="8" class="empty-cell">No batches yet. Start with "New Demo Batch".</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section class="panel" id="discrepancies-panel">
-      <div class="panel-head">
-        <h2 id="discrepancies-title">Discrepancy Inspector</h2>
-        <span class="mono-tag" id="selected-sha">Select a batch above</span>
+    <section class="card" id="inspector">
+      <div class="card-head">
+        <div>
+          <h2 id="inspector-title">Discrepancies</h2>
+          <p id="inspector-sub">No batch selected.</p>
+        </div>
+        <div class="type-summary" id="type-summary"></div>
       </div>
       <div class="table-wrap">
         <table>
@@ -111,20 +169,20 @@
             <tr>
               <th>Reference</th>
               <th>Type</th>
-              <th>Ledger</th>
-              <th>Statement</th>
-              <th>Delta</th>
+              <th class="num">Ledger</th>
+              <th class="num">Statement</th>
+              <th class="num">Delta</th>
               <th>Date</th>
               <th>Details</th>
             </tr>
           </thead>
           <tbody id="discrepancies-tbody">
-            <tr><td colspan="7" class="empty-note">Select a reconciled batch to inspect discrepancies.</td></tr>
+            <tr><td colspan="7" class="empty-cell">Select a batch to inspect discrepancies.</td></tr>
           </tbody>
         </table>
       </div>
     </section>
-  </main>
+  </div>
 
   <script src="/app.js"></script>
 </body>
