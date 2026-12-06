@@ -3,7 +3,6 @@ package com.ledgerpulse.infrastructure.aws;
 import com.ledgerpulse.application.ReconciliationService;
 import com.ledgerpulse.domain.enums.BatchStatus;
 import com.ledgerpulse.domain.model.ReconciliationBatch;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -63,8 +62,10 @@ class AwsCloudIntegrationTest {
     private static String mainQueueUrl;
     private static String dlqUrl;
 
-    @BeforeAll
-    static void initCloudResources() {
+    private static synchronized void ensureCloudResourcesInitialized() {
+        if (mainQueueUrl != null) {
+            return;
+        }
         StaticCredentialsProvider creds = StaticCredentialsProvider.create(
                 AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())
         );
@@ -116,6 +117,7 @@ class AwsCloudIntegrationTest {
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
+        ensureCloudResourcesInitialized();
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
