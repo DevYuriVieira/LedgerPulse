@@ -17,12 +17,12 @@ import org.springframework.stereotype.Component;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 
 @Component
 public class OpenPdfReportGeneratorAdapter implements ReportGeneratorPort {
@@ -161,16 +161,20 @@ public class OpenPdfReportGeneratorAdapter implements ReportGeneratorPort {
     }
 
     private String formatMoney(long cents) {
-        return String.format(Locale.US, "%.2f", cents / 100.0);
+        return BigDecimal.valueOf(cents, 2).toPlainString();
     }
 
     private String escapeCsv(String value) {
-        if (value == null) {
+        if (value == null || value.isEmpty()) {
             return "";
         }
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
+        char first = value.charAt(0);
+        String safe = (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r')
+                ? "'" + value
+                : value;
+        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r")) {
+            return "\"" + safe.replace("\"", "\"\"") + "\"";
         }
-        return value;
+        return safe;
     }
 }

@@ -62,6 +62,11 @@ class ReconciliationEngineTest {
                             DiscrepancyType.MISSING_IN_LEDGER,
                             DiscrepancyType.MISSING_IN_STATEMENT
                     );
+            assertThat(result.discrepancies())
+                    .filteredOn(d -> d.getDiscrepancyType() == DiscrepancyType.AMOUNT_MISMATCH)
+                    .singleElement()
+                    .extracting(d -> d.getDetails())
+                    .isEqualTo("Ledger=250.00 BRL vs Statement=245.00 BRL");
         }
 
         @Test

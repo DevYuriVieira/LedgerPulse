@@ -42,9 +42,13 @@ public class LocalStorageController {
             @RequestParam String key
     ) {
         LocalMemoryStorageAdapter.StoredObject stored = storageAdapter.getStoredObject(bucket, key);
-        String fileName = key.contains("/") ? key.substring(key.lastIndexOf('/') + 1) : key;
+        String rawFileName = key.contains("/") ? key.substring(key.lastIndexOf('/') + 1) : key;
+        String safeFileName = rawFileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeFileName.isBlank()) {
+            safeFileName = "download";
+        }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeFileName + "\"")
                 .contentType(MediaType.parseMediaType(stored.contentType()))
                 .body(stored.content());
     }

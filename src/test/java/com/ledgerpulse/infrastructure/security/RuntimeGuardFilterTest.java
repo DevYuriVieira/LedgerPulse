@@ -41,6 +41,16 @@ class RuntimeGuardFilterTest {
 
         assertThat(authorizedRes.getStatus()).isEqualTo(200);
         verify(chain, times(1)).doFilter(authorizedReq, authorizedRes);
+
+        MockHttpServletRequest doubleSlashReq = new MockHttpServletRequest("GET", "//api/v1/batches");
+        MockHttpServletResponse doubleSlashRes = new MockHttpServletResponse();
+        filter.doFilter(doubleSlashReq, doubleSlashRes, chain);
+        assertThat(doubleSlashRes.getStatus()).isEqualTo(401);
+
+        MockHttpServletRequest traversalReq = new MockHttpServletRequest("GET", "/api/v1/local-storage/../batches");
+        MockHttpServletResponse traversalRes = new MockHttpServletResponse();
+        filter.doFilter(traversalReq, traversalRes, chain);
+        assertThat(traversalRes.getStatus()).isEqualTo(401);
     }
 
     @Test

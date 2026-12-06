@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +32,7 @@ import java.util.UUID;
 public class BatchController {
 
     public record PresignBatchRequest(
-            @NotBlank @Size(max = 64) String tenantId,
+            @NotBlank @Size(max = 64) @Pattern(regexp = "^[a-zA-Z0-9_-]{1,64}$", message = "must contain only letters, digits, hyphens, or underscores") String tenantId,
             @NotNull LocalDate periodStart,
             @NotNull LocalDate periodEnd,
             @NotBlank @Size(max = 255) String fileName

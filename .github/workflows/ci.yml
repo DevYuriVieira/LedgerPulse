@@ -74,12 +74,21 @@ jobs:
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
-      - name: Force new ECS Fargate deployment
+      - name: Register new ECS Task Definition revision and roll out service
         env:
           ECS_CLUSTER: ${{ vars.ECS_CLUSTER || 'ledgerpulse-prod-cluster' }}
           ECS_SERVICE: ${{ vars.ECS_SERVICE || 'ledgerpulse-prod-service' }}
+          ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY || 'ledgerpulse-prod' }}
+          NEW_IMAGE: ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY || 'ledgerpulse' }}:${{ github.sha }}
         run: |
+          TASK_DEF_JSON=$(aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" --query 'taskDefinition')
+          NEW_TASK_DEF=$(echo "$TASK_DEF_JSON" | jq --arg IMAGE "$NEW_IMAGE" '
+            .containerDefinitions[0].image = $IMAGE |
+            del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+          ')
+          NEW_TASK_ARN=$(aws ecs register-task-definition --cli-input-json "$NEW_TASK_DEF" --query 'taskDefinition.taskDefinitionArn' --output text)
           aws ecs update-service \
             --cluster "$ECS_CLUSTER" \
             --service "$ECS_SERVICE" \
+            --task-definition "$NEW_TASK_ARN" \
             --force-new-deployment

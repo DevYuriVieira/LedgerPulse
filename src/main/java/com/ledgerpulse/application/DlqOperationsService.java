@@ -22,14 +22,22 @@ public class DlqOperationsService {
     }
 
     public List<QueuePort.QueueMessage> peekDlq(int maxMessages) {
+        validateMaxMessages(maxMessages);
         return queuePort.peekDlqMessages(maxMessages);
     }
 
     public int redriveDlq(int maxMessages) {
+        validateMaxMessages(maxMessages);
         int count = queuePort.redriveDlq(maxMessages);
         if (count > 0) {
             metrics.incrementDlqRedriven(count);
         }
         return count;
+    }
+
+    private void validateMaxMessages(int maxMessages) {
+        if (maxMessages < 1 || maxMessages > 100) {
+            throw new IllegalArgumentException("maxMessages must be between 1 and 100");
+        }
     }
 }

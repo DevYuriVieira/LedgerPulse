@@ -30,9 +30,9 @@ public class BatchFailureRecorder {
             if (!batch.isFinalized()) {
                 batch.markFailed(errorMessage);
                 batchRepository.saveAndFlush(batch);
+                metrics.incrementFailed();
             }
         });
-        metrics.incrementFailed();
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

@@ -28,7 +28,7 @@ import java.util.List;
 public class LedgerEntryController {
 
     public record CreateLedgerEntryRequest(
-            @NotBlank @Size(max = 64) String tenantId,
+            @NotBlank @Size(max = 64) @Pattern(regexp = "^[a-zA-Z0-9_-]{1,64}$", message = "must contain only letters, digits, hyphens, or underscores") String tenantId,
             @NotBlank @Size(max = 128) String externalReference,
             @NotNull @Positive Long amountCents,
             @NotBlank @Pattern(regexp = "^[A-Za-z]{3}$", message = "must be a 3-letter ISO-4217 currency code") String currency,

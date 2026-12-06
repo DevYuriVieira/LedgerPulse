@@ -66,6 +66,32 @@ class SqsReconciliationWorkerTest {
     }
 
     @Test
+    void extracts32CharTraceIdFromStandardW3cTraceparent() throws Exception {
+        SqsReconciliationWorker worker = new SqsReconciliationWorker(
+                queuePort, eventParser, reconciliationService, properties(true)
+        );
+        QueuePort.QueueMessage message = new QueuePort.QueueMessage(
+                "msg-w3c",
+                "receipt-w3c",
+                "{\"Records\":[]}",
+                1,
+                Map.of("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        );
+        when(eventParser.parse(message.body())).thenReturn(List.of(
+                new S3EventParser.S3ObjectEvent("statements-in", "tenants/acme/file.csv", "ObjectCreated:Put")
+        ));
+
+        worker.processMessage(message);
+
+        verify(reconciliationService).processS3Object(
+                "statements-in",
+                "tenants/acme/file.csv",
+                "4bf92f3577b34da6a3ce929d0e0e4736"
+        );
+        verify(queuePort).deleteMessage("receipt-w3c");
+    }
+
+    @Test
     void deletesMessageWithoutProcessingWhenEventListIsEmpty() {
         SqsReconciliationWorker worker = new SqsReconciliationWorker(
                 queuePort, eventParser, reconciliationService, properties(true)

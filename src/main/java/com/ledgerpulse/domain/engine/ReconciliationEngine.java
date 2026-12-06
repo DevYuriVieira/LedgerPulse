@@ -6,6 +6,7 @@ import com.ledgerpulse.domain.model.ReconciliationDiscrepancy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -88,8 +89,8 @@ public class ReconciliationEngine {
                         delta,
                         row.currency(),
                         row.entryDate(),
-                        "Ledger=" + ledger.getAmountCents() + " " + ledger.getCurrency()
-                                + " vs Statement=" + row.amountCents() + " " + row.currency()
+                        "Ledger=" + formatMinorUnits(ledger.getAmountCents()) + " " + ledger.getCurrency()
+                                + " vs Statement=" + formatMinorUnits(row.amountCents()) + " " + row.currency()
                 ));
             }
         });
@@ -119,5 +120,9 @@ public class ReconciliationEngine {
                 deltaAmountCents[0],
                 List.copyOf(discrepancies)
         );
+    }
+
+    private String formatMinorUnits(long cents) {
+        return BigDecimal.valueOf(cents, 2).toPlainString();
     }
 }

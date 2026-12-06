@@ -53,7 +53,7 @@ public class AwsSqsQueueAdapter implements QueuePort {
     public List<QueueMessage> receiveMessages(int maxMessages) {
         List<Message> messages = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
                 .queueUrl(properties.aws().sqs().queueUrl())
-                .maxNumberOfMessages(Math.min(maxMessages, 10))
+                .maxNumberOfMessages(Math.clamp(maxMessages, 1, 10))
                 .visibilityTimeout(properties.aws().sqs().visibilityTimeoutSeconds())
                 .waitTimeSeconds(1)
                 .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
@@ -84,8 +84,8 @@ public class AwsSqsQueueAdapter implements QueuePort {
     public List<QueueMessage> peekDlqMessages(int maxMessages) {
         List<Message> messages = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
                 .queueUrl(properties.aws().sqs().dlqUrl())
-                .maxNumberOfMessages(Math.min(maxMessages, 10))
-                .visibilityTimeout(2)
+                .maxNumberOfMessages(Math.clamp(maxMessages, 1, 10))
+                .visibilityTimeout(0)
                 .waitTimeSeconds(0)
                 .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
                 .messageAttributeNames("All")
@@ -96,7 +96,7 @@ public class AwsSqsQueueAdapter implements QueuePort {
     @Override
     public int redriveDlq(int maxMessages) {
         int redriven = 0;
-        int remaining = Math.max(1, maxMessages);
+        int remaining = Math.clamp(maxMessages, 1, 100);
         while (remaining > 0) {
             List<Message> messages = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
                     .queueUrl(properties.aws().sqs().dlqUrl())

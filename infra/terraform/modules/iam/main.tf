@@ -164,6 +164,26 @@ data "aws_iam_policy_document" "github_deploy_policy" {
   }
 
   statement {
+    sid       = "RegisterTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "PassTaskAndExecutionRoles"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.ecs_execution.arn, aws_iam_role.ecs_task.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  statement {
     sid       = "RolloutScopedEcsService"
     effect    = "Allow"
     actions   = ["ecs:UpdateService", "ecs:DescribeServices"]

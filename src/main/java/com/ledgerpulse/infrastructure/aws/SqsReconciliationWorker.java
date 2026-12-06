@@ -10,11 +10,17 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public class SqsReconciliationWorker {
 
     private static final Logger log = LoggerFactory.getLogger(SqsReconciliationWorker.class);
+    private static final Pattern W3C_TRACEPARENT = Pattern.compile(
+            "^00-([0-9a-fA-F]{32})-[0-9a-fA-F]{16}-[0-9a-fA-F]{2}$"
+    );
 
     private final QueuePort queuePort;
     private final S3EventParser eventParser;
@@ -59,9 +65,10 @@ public class SqsReconciliationWorker {
                 queuePort.deleteMessage(message.receiptHandle());
                 return;
             }
-            String traceId = message.attributes() != null
+            String rawTrace = message.attributes() != null
                     ? message.attributes().getOrDefault("traceparent", null)
                     : null;
+            String traceId = normalizeTraceId(rawTrace);
             for (S3EventParser.S3ObjectEvent event : events) {
                 reconciliationService.processS3Object(event.bucket(), event.key(), traceId);
             }
@@ -71,5 +78,17 @@ public class SqsReconciliationWorker {
                     message.messageId(), message.receiveCount(), ex.getMessage());
             queuePort.failMessage(message, ex.getMessage());
         }
+    }
+
+    private String normalizeTraceId(String rawTrace) {
+        if (rawTrace == null || rawTrace.isBlank()) {
+            return null;
+        }
+        String trimmed = rawTrace.trim();
+        Matcher matcher = W3C_TRACEPARENT.matcher(trimmed);
+        if (matcher.matches()) {
+            return matcher.group(1).toLowerCase(Locale.ROOT);
+        }
+        return trimmed.length() > 64 ? trimmed.substring(0, 64) : trimmed;
     }
 }

@@ -210,14 +210,43 @@ class LedgerPulseIntegrationTest {
                                   "tenantId": "acme",
                                   "externalReference": "TXN-NEG",
                                   "amountCents": -100,
-                                  "currency": "BRL",
+                                  "currency": "USD",
                                   "entryDate": "2026-12-01",
-                                  "channel": "PIX",
+                                  "channel": "ACH",
                                   "counterparty": "Acme Partner"
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Error"));
+
+        mockMvc.perform(get("/api/v1/dlq?maxMessages=0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"));
+    }
+
+    @Test
+    void demoReplayDeduplicatesImmediatelyOnFirstClick() throws Exception {
+        MvcResult firstRes = mockMvc.perform(post("/api/v1/batches/demo")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"acme-fintech","duplicatePrevious":false}
+                                """))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        UUID firstId = UUID.fromString(objectMapper.readTree(firstRes.getResponse().getContentAsString()).path("batchId").asString());
+        drainQueue(3);
+        assertThat(batchRepository.findById(firstId).orElseThrow().getStatus()).isEqualTo(BatchStatus.COMPLETED);
+
+        MvcResult replayRes = mockMvc.perform(post("/api/v1/batches/demo")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tenantId":"acme-fintech","duplicatePrevious":true}
+                                """))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        UUID replayId = UUID.fromString(objectMapper.readTree(replayRes.getResponse().getContentAsString()).path("batchId").asString());
+        drainQueue(3);
+        assertThat(batchRepository.findById(replayId).orElseThrow().getStatus()).isEqualTo(BatchStatus.DEDUPLICATED);
     }
 
     private void drainQueue(int maxPolls) {

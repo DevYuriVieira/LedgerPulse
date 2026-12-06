@@ -135,6 +135,19 @@ class ReconciliationServiceTest {
 
             verifyNoInteractions(batchRepository, storagePort);
         }
+
+        @Test
+        void rejectsPathTraversalTenantId() {
+            assertThatThrownBy(() -> service.createPresignedBatch(
+                    "../evil",
+                    LocalDate.of(2026, 12, 1),
+                    LocalDate.of(2026, 12, 4),
+                    "statement.csv"
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("tenantId");
+
+            verifyNoInteractions(batchRepository, storagePort);
+        }
     }
 
     @Nested

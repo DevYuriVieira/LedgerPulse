@@ -41,8 +41,10 @@ public class RuntimeGuardFilter extends OncePerRequestFilter {
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
 
-        String path = request.getRequestURI();
-        if (!path.startsWith("/api/v1/") || path.startsWith("/api/v1/local-storage/")) {
+        String rawPath = request.getRequestURI() == null ? "" : request.getRequestURI();
+        String path = rawPath.replaceAll("/{2,}", "/");
+        boolean isLocalStorage = path.startsWith("/api/v1/local-storage/") && !rawPath.contains("..");
+        if (!path.startsWith("/api/v1/") || isLocalStorage) {
             filterChain.doFilter(request, response);
             return;
         }

@@ -12,8 +12,8 @@
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP%20Tracing-000000?logo=opentelemetry&logoColor=white)](https://opentelemetry.io/)
 [![Prometheus](https://img.shields.io/badge/Prometheus-Micrometer-E6522C?logo=prometheus&logoColor=white)](https://prometheus.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose%20%2B%20LocalStack-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Tests-43%20Surefire%20%7C%200%20Warnings-brightgreen?logo=junit5&logoColor=white)](#en-16-testing)
-[![JaCoCo](https://img.shields.io/badge/JaCoCo-89.55%25%20Lines%20%7C%2088.89%25%20Instr-brightgreen)](#en-16-testing)
+[![Tests](https://img.shields.io/badge/Tests-47%20Surefire%20%7C%200%20Warnings-brightgreen?logo=junit5&logoColor=white)](#en-16-testing)
+[![JaCoCo](https://img.shields.io/badge/JaCoCo-92.84%25%20Lines%20%7C%2092.94%25%20Instr-brightgreen)](#en-16-testing)
 [![ArchUnit](https://img.shields.io/badge/ArchUnit-10%20Rules%20Passing-success)](#en-4-clean-architecture)
 [![LedgerPulse CI/CD](https://github.com/DevYuriVieira/LedgerPulse/actions/workflows/ci.yml/badge.svg)](https://github.com/DevYuriVieira/LedgerPulse/actions/workflows/ci.yml)
 
@@ -54,10 +54,10 @@
 | **Dynamic Query Filtering** | Clean `BatchFilter` contract in `application/port` translated to **Spring Data JPA `Specification`** (`ReconciliationBatchSpecification`) supporting `tenantId`, `status`, `periodStart`, and `periodEnd` |
 | **Runtime Security & Error Handling** | `RuntimeGuardFilter` (constant-time `MessageDigest.isEqual` `X-Api-Key`, per-IP fixed-window rate limiting `429` + `Retry-After`, `nosniff`/`DENY` headers), conditional `DemoController`, and **RFC 7807 `ProblemDetail`** |
 | **Observability & Tracing** | Native Boot 4 **`spring-boot-starter-opentelemetry`** (OTLP export to Jaeger), W3C `traceparent` capture from SQS message attributes, structured **ECS JSON console logs**, Actuator readiness/liveness probes, and **Micrometer/Prometheus** custom metrics |
-| **Zero-Build Operator Console** | XSS-hardened (`escapeHtml`) neutral-charcoal HTML5/CSS/JS console served directly by Spring Boot (`src/main/resources/static/`) with live KPIs, demo/idempotency/poison-pill/redrive controls, S3 Presigned PUT upload, and PDF/CSV downloads |
-| **Infrastructure as Code (Terraform)** | Modular `infra/terraform/` provisioning encrypted **S3** buckets, **SQS + DLQ**, **ECR** immutable repository, **RDS PostgreSQL 16** (with scoped ECS security group ingress & SSM `SecureString` password), **ECS Fargate** autoscaling, and **IAM least-privilege + GitHub OIDC** |
-| **Keyless CI/CD** | `.github/workflows/ci.yml` running Maven `./mvnw verify` (`-Werror` + JaCoCo gate + Testcontainers), `terraform fmt -check`, `terraform validate`, immutable ECR builds, and **OIDC** ECS Fargate deployment |
-| **Automated Testing & Quality Gates** | **43 Surefire tests** (`0` warnings with `-Xlint:all -Werror`), **`89.55%` line / `88.89%` instruction JaCoCo coverage** (gate `>= 80%`), **10 ArchUnit rules**, and **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
+| **Zero-Build Operator Console** | XSS-hardened (`escapeHtml`) institutional light-emerald HTML5/CSS/JS console (`#F6F5F0` / `#FFFFFF` / `#0B6E4F`) in USD served directly by Spring Boot (`src/main/resources/static/`) with sidebar navigation, live KPIs, match-rate bars, S3 Presigned PUT upload, DLQ redrive, and PDF/CSV downloads |
+| **Infrastructure as Code (Terraform)** | Modular `infra/terraform/` provisioning encrypted **S3** buckets (with Presigned PUT CORS + lifecycle rules), **SQS + DLQ**, **ECR** immutable repository, **RDS PostgreSQL 16** (with scoped ECS security group ingress & SSM `SecureString` password), **ECS Fargate** autoscaling, and **IAM least-privilege + GitHub OIDC** |
+| **Keyless CI/CD** | `.github/workflows/ci.yml` running Maven `./mvnw verify` (`-Werror` + JaCoCo gate + Testcontainers), `terraform fmt -check`, `terraform validate`, immutable ECR builds, and **OIDC** ECS Task Definition registration + Fargate rollout |
+| **Automated Testing & Quality Gates** | **47 Surefire tests** (`0` warnings with `-Xlint:all -Werror`), **`92.84%` line / `92.94%` instruction JaCoCo coverage** (gate `>= 80%`), **10 ArchUnit rules**, and **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
 
 ---
 
@@ -108,7 +108,7 @@
 
 **LedgerPulse** is a cloud-native asynchronous financial reconciliation and statement reporting engine built with **Java 21** and **Spring Boot 4.2.0**, designed to reconcile external bank/acquirer settlement CSV statements against an internal PostgreSQL financial ledger at scale.
 
-In production fintech and payment processing environments (PIX, TED, Boleto, and card acquirer settlements), financial reconciliation pipelines routinely fail under four real-world failure modes:
+In production fintech and payment processing environments (ACH, Wire, FedNow, PIX, and card acquirer settlements), financial reconciliation pipelines routinely fail under four real-world failure modes:
 
 1. **API Heap & Bandwidth Exhaustion on Large Uploads:** Routing multi-megabyte settlement files through synchronous REST endpoints (`multipart/form-data`) ties up servlet threads, inflates JVM heap allocations, and triggers gateway timeouts. LedgerPulse eliminates file-upload pressure using the **Claim-Check pattern**: clients obtain a short-lived **S3 Presigned PUT URL** and stream files directly into Amazon S3.
 2. **Duplicate Statement Replays:** Bank SFTP bridges, webhook retries, and human operators frequently re-upload identical settlement files under different filenames. Without deterministic content deduplication, duplicate runs corrupt discrepancy counts and trigger false finance alerts. LedgerPulse computes a streaming **SHA-256** checksum during ingestion and enforces `UNIQUE(tenant_id, file_sha256)` plus JPA `@Version` optimistic locking to mark replays as `DEDUPLICATED` while reusing original PDF/CSV reports.
@@ -121,7 +121,7 @@ In production fintech and payment processing environments (PIX, TED, Boleto, and
 ## 2. Core Capabilities
 
 ### Internal Financial Ledger (`LedgerEntryService` & `LedgerEntry`)
-- Records internal transactions scoped by `(tenant_id, external_reference)` with exact integer minor units (`amount_cents` as `long` to avoid floating-point rounding drift), ISO-4217 3-letter `currency`, settlement `entry_date`, payment `channel` (`PIX`, `TED`, `CARD`, `BOLETO`), and `counterparty`.
+- Records internal transactions scoped by `(tenant_id, external_reference)` with exact integer minor units (`amount_cents` as `long` to avoid floating-point rounding drift), ISO-4217 3-letter `currency`, settlement `entry_date`, payment `channel` (`ACH`, `WIRE`, `CARD`, `FEDNOW`, `PIX`), and `counterparty`.
 - Indexed by `(tenant_id, entry_date)` for fast period-bounded reconciliation lookups.
 
 ### Presigned Claim-Check Batch Lifecycle (`ReconciliationService` & `ReconciliationBatch`)
@@ -279,6 +279,7 @@ classDiagram
         +String fileSha256
         +String inputS3Key
         +String reportPdfS3Key
+        +String reportPdfSha256
         +String reportCsvS3Key
         +BatchStatus status
         +int totalRows
@@ -312,7 +313,6 @@ classDiagram
     class BatchStatus {
         <<enumeration>>
         AWAITING_UPLOAD
-        QUEUED
         PROCESSING
         COMPLETED
         DEDUPLICATED
@@ -349,7 +349,7 @@ classDiagram
 <a id="en-7-persistence"></a>
 ## 7. PostgreSQL 16 Persistence & Flyway Schema
 
-Schema lifecycle is strictly controlled by Flyway ([`V1__init_ledgerpulse.sql`](src/main/resources/db/migration/V1__init_ledgerpulse.sql)) with Hibernate running in `ddl-auto: validate` and `open-in-view: false`.
+Schema lifecycle is strictly controlled by Flyway ([`V1__init_ledgerpulse.sql`](src/main/resources/db/migration/V1__init_ledgerpulse.sql) and [`V2__add_report_pdf_sha256.sql`](src/main/resources/db/migration/V2__add_report_pdf_sha256.sql)) with Hibernate running in `ddl-auto: validate` and `open-in-view: false`.
 
 | Table | Purpose | Key Constraints & Indexes |
 |---|---|---|
@@ -377,7 +377,7 @@ All timestamp columns use standard SQL `TIMESTAMP WITH TIME ZONE`, ensuring iden
 Amazon SQS Standard queues guarantee **at-least-once delivery**, meaning duplicate deliveries are normal in distributed systems. LedgerPulse enforces three layers of idempotency:
 
 1. **Batch State Short-Circuit:** If a redelivered SQS event references a batch already in `COMPLETED` or `DEDUPLICATED`, `ReconciliationService.processS3Object` exits immediately without re-reading S3 or rewriting reports.
-2. **Content-Addressable SHA-256 Deduplication:** Before executing the reconciliation engine, `CsvStatementParser.computeSha256` hashes the S3 object stream and queries `findByTenantIdAndFileSha256`. If an earlier batch for that tenant already reconciled the exact byte content, the new batch transitions to `DEDUPLICATED`, inherits the original PDF/CSV report keys, and increments `ledgerpulse.idempotency.deduped`.
+2. **Content-Addressable SHA-256 Deduplication:** During single-pass streaming ingestion, `CsvStatementParser.streamAndHash` computes the SHA-256 checksum of the S3 object stream and queries `findByTenantIdAndFileSha256`. If an earlier batch for that tenant already reconciled the exact byte content, the new batch transitions to `DEDUPLICATED`, inherits the original PDF/CSV report keys and `reportPdfSha256`, and increments `ledgerpulse.idempotency.deduped`.
 3. **Optimistic Concurrency Control:** `ReconciliationBatch` declares `@Version long version`, preventing lost updates if two worker threads race on the same batch row.
 
 ---
@@ -387,7 +387,7 @@ Amazon SQS Standard queues guarantee **at-least-once delivery**, meaning duplica
 
 | Attempt | Worker Behavior | Queue Outcome |
 |---|---|---|
-| **Attempt 1..2** | Exception thrown (e.g., malformed CSV header or transient S3 error) -> batch marked `FAILED`, `ledgerpulse.batches.failed` incremented | `queuePort.failMessage(...)` resets visibility timeout (`0s` in AWS / requeue in local) without deleting the message |
+| **Attempt 1..2** | Exception thrown (e.g., malformed CSV header or transient S3 error) -> batch marked `FAILED` via `REQUIRES_NEW` (`BatchFailureRecorder`), `ledgerpulse.batches.failed` incremented | `queuePort.failMessage(...)` applies linear visibility backoff (`5s..30s` in AWS / requeue in local) without deleting the message |
 | **Attempt 3** | Failure reaches `maxReceiveCount = 3` | Amazon SQS `redrive_policy` atomically routes the message to `ledgerpulse-reconciliation-dlq` |
 | **Operator Inspection** | `GET /api/v1/dlq` peeks failed payloads + `receiveCount` + `lastError` | Message remains safely parked in DLQ (`14-day` retention in Terraform) |
 | **Controlled Replay** | `POST /api/v1/dlq/redrive?maxMessages=10` | Messages move back to main SQS queue and increment `ledgerpulse.dlq.redriven` |
@@ -399,7 +399,7 @@ Amazon SQS Standard queues guarantee **at-least-once delivery**, meaning duplica
 
 - **O(1) Input Memory:** `CsvStatementParser.streamAndHash` wraps the S3 `InputStream` inside a `DigestInputStream` and reads one line at a time via `BufferedReader`, validating each row (`external_reference`, `amount_cents`, 3-letter `currency`, ISO `entry_date`) before passing a lightweight `StatementRow` record to the consumer callback.
 - **Deterministic PDF Output (`OpenPdfReportGeneratorAdapter`):** Renders an A4 executive summary PDF using injectable `Clock` timestamps, KPI summary tiles, SHA-256 checksum, matched volume, and a color-coded discrepancy table.
-- **RFC-4180 CSV Output:** Escapes embedded commas, double quotes, and newlines safely so finance teams can open discrepancy ledgers directly in Excel or BI pipelines.
+- **RFC-4180 CSV Output with Formula Injection Neutralization:** Escapes embedded commas, double quotes, CR/LF, and neutralizes leading `=`, `+`, `-`, `@` spreadsheet formula prefixes so finance teams can open discrepancy ledgers safely in Excel or BI pipelines.
 
 ---
 
@@ -444,11 +444,11 @@ curl -X POST http://localhost:8080/api/v1/ledger-entries \
   -H "Content-Type: application/json" \
   -d '{
     "tenantId": "acme-fintech",
-    "externalReference": "TXN-PIX-9001",
+    "externalReference": "TXN-ACH-9001",
     "amountCents": 149900,
-    "currency": "BRL",
+    "currency": "USD",
     "entryDate": "2026-12-01",
-    "channel": "PIX",
+    "channel": "ACH",
     "counterparty": "Acme Cloud Services"
   }'
 
@@ -509,28 +509,28 @@ Every business or validation error is translated into RFC 7807 `ProblemDetail` (
 | `ledgerpulse.discrepancies.total` | Counter | Financial discrepancies tagged by `type` (`AMOUNT_MISMATCH`, `MISSING_IN_LEDGER`, `MISSING_IN_STATEMENT`, `DUPLICATE_IN_STATEMENT`) |
 | `ledgerpulse.dlq.redriven` | Counter | Total DLQ messages redriven back to main queue |
 
-### Zero-Build Industrial Operator Console (`src/main/resources/static/`)
-Served directly by Spring Boot at `/` with zero frontend build pipeline required. Features a neutral-charcoal operational layout (`#0a0b0d` / `#111317`), live SQS/DLQ depth pills, KPI cards, one-click demo/idempotency/poison-pill/redrive buttons, direct browser upload via Presigned PUT, interactive Discrepancy Inspector, and PDF/CSV download links.
+### Zero-Build Operations Console (`src/main/resources/static/`)
+Served directly by Spring Boot at `/` with zero frontend build pipeline required. Features an institutional light-emerald layout (`#F6F5F0` / `#FFFFFF` / `#0B6E4F`) with fixed sidebar navigation, live SQS/DLQ depth counters, USD KPI cards, match-rate progress bars, direct browser upload via Presigned PUT, resilience scenario triggers (`Replay duplicate file`, `Send malformed file`, `Redrive all`), grouped Discrepancy Inspector, and PDF/CSV download links.
 
 ---
 
 <a id="en-16-testing"></a>
 ## 16. Automated Testing Strategy
 
-Running `./mvnw verify` compiles with `-Xlint:all,-serial,-processing -Werror` (**0 compiler warnings**), executes **43 Surefire tests**, and enforces the **JaCoCo coverage gate (`>= 80%` lines, observed `89.55%` lines / `88.89%` instructions)**:
+Running `./mvnw verify` compiles with `-Xlint:all,-serial,-processing -Werror` (**0 compiler warnings**), executes **47 Surefire tests**, and enforces the **JaCoCo coverage gate (`>= 80%` lines, observed `92.84%` lines / `92.94%` instructions)**:
 
 | Test Suite | Framework | Count | Coverage Focus |
 |---|---|---:|---|
-| `ReconciliationEngineTest` | JUnit 5 (`@Nested`, `@ParameterizedTest`) | 8 | UTF-8 BOM, 5-state classification, currency mismatch, 6 malformed CSV edge cases |
-| `ReconciliationServiceTest` | JUnit 5 + Mockito (`@Mock`, `ArgumentCaptor`, `Clock.fixed`) | 10 | Presign sanitization, inverted date rejection, single-pass S3 reconciliation + PDF SHA-256, SHA-256 deduplication, concurrent race recovery, `REQUIRES_NEW` failure delegation |
-| `SqsReconciliationWorkerTest` | JUnit 5 + Mockito | 4 | Polling toggle, `traceparent` dispatch + ACK, `s3:TestEvent` ignore, exception -> `failMessage` DLQ path |
-| `RuntimeGuardFilterTest` | JUnit 5 + Spring Mock | 2 | Constant-time `X-Api-Key` (`401`/`200`), per-IP rate limiting (`429` + `Retry-After`), `nosniff`/`DENY` headers |
-| `OpenPdfReportGeneratorAdapterTest` | JUnit 5 (`Clock.fixed`) | 2 | Valid `%PDF-` binary output, zero-discrepancy PDF, RFC-4180 CSV quote/comma escaping |
+| `ReconciliationEngineTest` | JUnit 5 (`@Nested`, `@ParameterizedTest`) | 8 | UTF-8 BOM, 5-state classification, formatted minor-unit details, currency mismatch, 6 malformed CSV edge cases |
+| `ReconciliationServiceTest` | JUnit 5 + Mockito (`@Mock`, `ArgumentCaptor`, `Clock.fixed`) | 11 | Presign sanitization, tenantId traversal rejection, inverted date rejection, single-pass S3 reconciliation + PDF SHA-256, SHA-256 deduplication, concurrent race recovery, `REQUIRES_NEW` failure delegation |
+| `SqsReconciliationWorkerTest` | JUnit 5 + Mockito | 5 | Polling toggle, W3C 32-char `traceparent` extraction + ACK, `s3:TestEvent` ignore, exception -> `failMessage` DLQ path |
+| `RuntimeGuardFilterTest` | JUnit 5 + Spring Mock | 2 | Constant-time `X-Api-Key` (`401`/`200`), path-normalization bypass defense (`//api/v1/`, `..`), per-IP rate limiting (`429` + `Retry-After`), `nosniff`/`DENY` headers |
+| `OpenPdfReportGeneratorAdapterTest` | JUnit 5 (`Clock.fixed`) | 3 | Valid `%PDF-` binary output, zero-discrepancy PDF, RFC-4180 CSV escaping + formula injection neutralization |
 | `S3EventParserTest` | JUnit 5 (Jackson 3) | 3 | Native AWS S3 event URL decoding, manual trigger JSON, `s3:TestEvent` skip |
-| `LedgerPulseIntegrationTest` | Spring Boot 4 + MockMvc + Flyway V1–V2 + H2 | 3 | Claim-Check Presigned PUT -> S3 Event -> SQS -> PDF SHA-256 -> dedup -> JPA Specification filters -> Poison-Pill `FAILED` + DLQ Redrive -> `400`/`404` ProblemDetail |
+| `LedgerPulseIntegrationTest` | Spring Boot 4 + MockMvc + Flyway V1–V2 + H2 | 4 | Claim-Check Presigned PUT -> S3 Event -> SQS -> PDF SHA-256 -> dedup -> first-click demo replay -> JPA Specification filters -> Poison-Pill `FAILED` + DLQ Redrive -> `400`/`404` ProblemDetail |
 | `AwsCloudIntegrationTest` | Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) | 1 | Real AWS S3 Presigned PUT -> native `s3:ObjectCreated:*` -> SQS -> Postgres 16 -> Presigned GET PDF (auto-runs when Docker is active / CI) |
 | `CleanArchitectureTest` | ArchUnit 1.3.0 | 10 | Layer isolation, cycle-free slices, no `@Autowired` fields, no public entity setters, no `@Entity` return in REST |
-| **Total** | | **43** | **0 Failures · `89.55%` Line Coverage** |
+| **Total** | | **47** | **0 Failures · `92.84%` Line Coverage** |
 
 ---
 
@@ -556,12 +556,12 @@ LedgerPulse/
 │   ├── java/com/ledgerpulse/
 │   │   ├── domain/                          # engine/, enums/, exception/, model/
 │   │   ├── application/                     # port/ + use case services + S3EventParser
-│   │   ├── infrastructure/                  # aws/, config/, local/, observability/, persistence/, report/
+│   │   ├── infrastructure/                  # aws/, config/, local/, observability/, persistence/, report/, security/
 │   │   └── interfaces/rest/                 # dto/, handler/, controllers
 │   └── resources/
 │       ├── application.yml                  # Production / AWS / Docker profile
 │       ├── application-local.yml            # Zero-infra H2 + in-memory S3/SQS profile
-│       ├── db/migration/V1__init_ledgerpulse.sql
+│       ├── db/migration/                    # V1__init_ledgerpulse.sql, V2__add_report_pdf_sha256.sql
 │       └── static/                          # index.html, styles.css, app.js
 └── src/test/java/com/ledgerpulse/           # Unit (JUnit 5 + Mockito), Integration (MockMvc) & ArchUnit
 ```
@@ -675,7 +675,7 @@ AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_
 <a id="en-24-roadmap"></a>
 ## 24. Roadmap
 
-- [ ] Add live Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) CI profile alongside the fast `local` MockMvc suite.
+- [x] Live Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) cloud integration suite (`AwsCloudIntegrationTest`) running in CI alongside the fast `local` MockMvc suite.
 - [ ] Support pluggable statement parsers (OFX / CNAB 240 / ISO 20022 `camt.053`) behind a `StatementParser` strategy interface.
 - [ ] Add webhook callback delivery for downstream finance ERPs upon `COMPLETED` / `FAILED` batch transitions.
 
@@ -703,17 +703,17 @@ AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_
 | **Disparo Orientado a Eventos (Sem Outbox)** | **Amazon S3 Event Notification (`s3:ObjectCreated:*`)** nativa envia o evento diretamente para a **Amazon SQS** (provisionado no Terraform `aws_s3_bucket_notification`, no LocalStack `init-aws.sh` e simulado no modo `local-memory`) |
 | **Motor de Conciliação em Streaming** | `CsvStatementParser` lê arquivos CSV em **memória O(1)** via `DigestInputStream` + `BufferedReader`, validando o cabeçalho (incluindo remoção de BOM UTF-8) e calculando **SHA-256** em tempo real |
 | **Classificação de Divergências** | `ReconciliationEngine` classifica deterministicamente transações em `MATCHED`, `AMOUNT_MISMATCH` (divergência de valor ou moeda), `MISSING_IN_LEDGER`, `MISSING_IN_STATEMENT` e `DUPLICATE_IN_STATEMENT` |
-| **Idempotência & Concorrência** | **Idempotent Consumer** respaldado por `UNIQUE(tenant_id, file_sha256)` em `reconciliation_batches`, concorrência otimista via JPA `@Version` e short-circuit de lotes já finalizados (`COMPLETED` / `DEDUPLICATED`) |
-| **Relatórios Assíncronos** | `OpenPdfReportGeneratorAdapter` gera relatórios executivos em **PDF** (OpenPDF `2.0.3`) e planilhas **CSV** escapadas (RFC 4180), gravados no bucket S3 de saída e baixados via **Presigned GET URLs** |
-| **Resiliência & Dead-Letter Queue** | `redrive_policy` da SQS (`maxReceiveCount = 3`) isola automaticamente CSVs corrompidos na **DLQ**, com inspeção ao vivo (`GET /api/v1/dlq`), métricas de fila (`GET /api/v1/queue/stats`) e reprocessamento controlado (`POST /api/v1/dlq/redrive`) |
-| **Persistência & Migrations** | **PostgreSQL 16** (mais H2 em modo PostgreSQL para demo local zero-infra) com **Flyway** (`V1__init_ledgerpulse.sql`), `ddl-auto: validate`, `open-in-view: false` e JDBC batching (`batch_size: 50`) |
+| **Idempotência & Concorrência** | **Idempotent Consumer** respaldado por `UNIQUE(tenant_id, file_sha256)`, concorrência otimista via JPA `@Version`, recuperação de race conditions e gravação durável de falhas em `REQUIRES_NEW` (`BatchFailureRecorder`) |
+| **Relatórios Assíncronos** | `OpenPdfReportGeneratorAdapter` gera relatórios executivos em **PDF** (com cadeia de custódia `report_pdf_sha256`) e planilhas **CSV** escapadas com proteção contra Formula Injection, gravados no S3 e baixados via **Presigned GET URLs** |
+| **Resiliência & Dead-Letter Queue** | `redrive_policy` da SQS (`maxReceiveCount = 3`) + backoff linear (`5s..30s`) isola automaticamente CSVs corrompidos na **DLQ**, com inspeção ao vivo (`GET /api/v1/dlq`), métricas de fila (`GET /api/v1/queue/stats`) e reprocessamento controlado (`POST /api/v1/dlq/redrive`) |
+| **Persistência & Migrations** | **PostgreSQL 16** (mais H2 em modo PostgreSQL para demo local zero-infra) com **Flyway (`V1`–`V2`)**, `ddl-auto: validate`, `open-in-view: false` e JDBC batching (`batch_size: 50`) |
 | **Filtros Dinâmicos** | Contrato puro `BatchFilter` em `application/port` traduzido para **Spring Data JPA `Specification`** (`ReconciliationBatchSpecification`) filtrando por `tenantId`, `status`, `periodStart` e `periodEnd` |
-| **API & Tratamento de Erros** | Controllers finos retornando DTOs imutáveis (`record`: `BatchResponse`, `DiscrepancyResponse`, `LedgerEntryResponse`), Bean Validation, OpenAPI 3 / Swagger UI (`springdoc 3.2.1`) e **RFC 7807 `ProblemDetail`** |
-| **Observabilidade & Tracing** | Starter nativo do Boot 4 **`spring-boot-starter-opentelemetry`** (exportação OTLP para Jaeger), captura de `traceparent` da SQS, logs JSON estruturados no padrão **ECS**, probes de liveness/readiness e métricas **Micrometer/Prometheus** |
-| **Console Operacional Zero-Build** | Console web industrial em paleta charcoal neutra servido pelo próprio Spring Boot (`src/main/resources/static/`) com KPIs ao vivo, botões de demo/idempotência/poison-pill, upload via Presigned PUT, DLQ redrive e download de PDF/CSV |
-| **Infraestrutura como Código (Terraform)** | Módulos em `infra/terraform/` provisionando buckets **S3** privados criptografados com lifecycle, **SQS + DLQ** com policy least-privilege, **RDS PostgreSQL 16**, **ECS Fargate** com autoscaling por fila SQS e **IAM least-privilege + GitHub OIDC** |
-| **CI/CD sem Chaves Estáticas** | `.github/workflows/ci.yml` executando `./mvnw verify`, `terraform fmt -check`, `terraform validate`, build de imagem imutável no ECR e deploy no ECS Fargate via **OIDC** |
-| **Testes & Quality Gates** | **43 testes Surefire** (`0` warnings com `-Werror`), **`89.55%` linhas / `88.89%` instruções no JaCoCo** (gate `>= 80%`), **10 regras ArchUnit** e **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
+| **Segurança & Erros** | `RuntimeGuardFilter` (`X-Api-Key` em tempo constante + proteção contra bypass de normalização de path, rate limiting por IP `429` + `Retry-After`, headers `nosniff`/`DENY`), `DemoController` condicional e **RFC 7807 `ProblemDetail`** |
+| **Observabilidade & Tracing** | Starter nativo do Boot 4 **`spring-boot-starter-opentelemetry`** (exportação OTLP para Jaeger), extração de `traceId` W3C (`traceparent`) da SQS, logs JSON estruturados no padrão **ECS**, probes de liveness/readiness e métricas **Micrometer/Prometheus** |
+| **Console Operacional Zero-Build** | Console web em paleta clara institucional esmeralda (`#F6F5F0` / `#FFFFFF` / `#0B6E4F`) formatado em **USD**, servido pelo próprio Spring Boot (`src/main/resources/static/`) com sidebar fixa, KPIs ao vivo, barras de match rate, upload via Presigned PUT, DLQ redrive e download de PDF/CSV |
+| **Infraestrutura como Código (Terraform)** | Módulos em `infra/terraform/` provisionando buckets **S3** privados criptografados (com CORS + lifecycle), **SQS + DLQ** com policy least-privilege, **ECR** imutável, **RDS PostgreSQL 16** (com SG escopado + senha via SSM `SecureString`), **ECS Fargate** com autoscaling por fila SQS e **IAM least-privilege + GitHub OIDC** |
+| **CI/CD sem Chaves Estáticas** | `.github/workflows/ci.yml` executando `./mvnw verify`, `terraform fmt -check`, `terraform validate`, build de imagem imutável no ECR e registro de nova Task Definition + rollout no ECS Fargate via **OIDC** |
+| **Testes & Quality Gates** | **47 testes Surefire** (`0` warnings com `-Werror`), **`92.84%` linhas / `92.94%` instruções no JaCoCo** (gate `>= 80%`), **10 regras ArchUnit** e **Testcontainers** (`PostgreSQL 16` + `LocalStack 4.0`) |
 
 ---
 
@@ -741,7 +741,7 @@ AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_
 ### Parte III: Superfície de API, Observabilidade e Console Operacional
 - [13. Inventário de Endpoints REST e Exemplos cURL](#pt-13-api)
 - [14. Filtros Dinâmicos com JPA Specification e RFC 7807 ProblemDetail](#pt-14-filtros-erros)
-- [15. Observabilidade, OpenTelemetry, Micrometer e Console Industrial](#pt-15-observability)
+- [15. Observabilidade, OpenTelemetry, Micrometer e Console Operacional](#pt-15-observability)
 - [16. Estratégia de Testes Automatizados](#pt-16-testes)
 - [17. Estrutura do Repositório](#pt-17-estrutura)
 
@@ -838,7 +838,7 @@ As dependências apontam estritamente para o centro do domínio, garantidas por 
 <a id="pt-7-persistencia"></a>
 ## 7. Persistência PostgreSQL 16 e Schema Flyway
 
-A migration [`V1__init_ledgerpulse.sql`](src/main/resources/db/migration/V1__init_ledgerpulse.sql) define as três tabelas (`ledger_entries`, `reconciliation_batches` e `reconciliation_discrepancies`) com tipos SQL padrão (`TIMESTAMP WITH TIME ZONE`), garantindo execução idêntica tanto em **PostgreSQL 16** quanto em **H2 (modo PostgreSQL)** com `ddl-auto: validate` e `open-in-view: false`.
+As migrations [`V1__init_ledgerpulse.sql`](src/main/resources/db/migration/V1__init_ledgerpulse.sql) e [`V2__add_report_pdf_sha256.sql`](src/main/resources/db/migration/V2__add_report_pdf_sha256.sql) definem as três tabelas (`ledger_entries`, `reconciliation_batches` e `reconciliation_discrepancies`) com tipos SQL padrão (`TIMESTAMP WITH TIME ZONE`), garantindo execução idêntica tanto em **PostgreSQL 16** quanto em **H2 (modo PostgreSQL)** com `ddl-auto: validate` e `open-in-view: false`.
 
 ---
 
@@ -921,21 +921,21 @@ A entrega *at-least-once* da Amazon SQS é tratada em três camadas:
 ---
 
 <a id="pt-15-observability"></a>
-## 15. Observabilidade, OpenTelemetry, Micrometer e Console Industrial
+## 15. Observabilidade, OpenTelemetry, Micrometer e Console Operacional
 
-- Tracing distribuído nativo via `spring-boot-starter-opentelemetry` (OTLP -> Jaeger), propagando `traceparent` da SQS para `reconciliation_batches.trace_id`.
+- Tracing distribuído nativo via `spring-boot-starter-opentelemetry` (OTLP -> Jaeger), extraindo o `traceId` W3C de `traceparent` da SQS para `reconciliation_batches.trace_id`.
 - Logs JSON estruturados no padrão ECS (`logging.structured.format.console: ecs`).
 - Métricas customizadas expostas em `/actuator/prometheus`: `ledgerpulse.reconciliation.duration`, `ledgerpulse.batches.completed`, `ledgerpulse.batches.failed`, `ledgerpulse.idempotency.deduped`, `ledgerpulse.discrepancies.total` e `ledgerpulse.dlq.redriven`.
-- Console operacional industrial servido diretamente em `/` (`src/main/resources/static/`) com KPIs, controles de demo/idempotência/poison-pill/redrive, upload via Presigned PUT, inspetor de discrepâncias e downloads PDF/CSV.
+- Console operacional claro institucional (`#F6F5F0` / `#FFFFFF` / `#0B6E4F`) em USD servido diretamente em `/` (`src/main/resources/static/`) com sidebar fixa, KPIs, barras de match rate, upload via Presigned PUT, cenários de resiliência, inspetor de discrepâncias agrupado e downloads PDF/CSV.
 
 ---
 
 <a id="pt-16-testes"></a>
 ## 16. Estratégia de Testes Automatizados
 
-`./mvnw verify` compila com `-Werror` (zero warnings), valida o gate **JaCoCo (`>= 80%`, observado `89.55%` linhas / `88.89%` instruções)** e executa **43 testes automatizados**:
-- **Unitários (JUnit 5 + Mockito):** `ReconciliationEngineTest` (8), `ReconciliationServiceTest` (10), `SqsReconciliationWorkerTest` (4), `RuntimeGuardFilterTest` (2), `OpenPdfReportGeneratorAdapterTest` (2) e `S3EventParserTest` (3).
-- **Integração ponta a ponta:** `LedgerPulseIntegrationTest` (3 cenários completos com Flyway V1–V2, `FAILED` persistido via `REQUIRES_NEW`, DLQ Redrive e ProblemDetail) + `AwsCloudIntegrationTest` (1 teste real com Testcontainers `PostgreSQL 16` + `LocalStack 4.0`).
+`./mvnw verify` compila com `-Werror` (zero warnings), valida o gate **JaCoCo (`>= 80%`, observado `92.84%` linhas / `92.94%` instruções)** e executa **47 testes automatizados**:
+- **Unitários (JUnit 5 + Mockito):** `ReconciliationEngineTest` (8), `ReconciliationServiceTest` (11), `SqsReconciliationWorkerTest` (5), `RuntimeGuardFilterTest` (2), `OpenPdfReportGeneratorAdapterTest` (3) e `S3EventParserTest` (3).
+- **Integração ponta a ponta:** `LedgerPulseIntegrationTest` (4 cenários completos com Flyway V1–V2, replay deduplicado no primeiro clique, `FAILED` persistido via `REQUIRES_NEW`, DLQ Redrive e ProblemDetail) + `AwsCloudIntegrationTest` (1 teste real com Testcontainers `PostgreSQL 16` + `LocalStack 4.0`).
 - **Guardrails de Arquitetura (ArchUnit):** `CleanArchitectureTest` (10 regras cobrindo isolamento de camadas, ausência de ciclos, proibição de `@Autowired` em campos, proibição de setters públicos em entidades e proibição de retorno de `@Entity` nos controllers).
 
 ---
@@ -1012,7 +1012,7 @@ Jaeger UI em `http://localhost:16686`. A tabela completa de variáveis de ambien
 <a id="pt-24-roadmap"></a>
 ## 24. Roadmap
 
-- [ ] Adicionar perfil de CI com Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) em paralelo à suíte rápida MockMvc.
+- [x] Suíte de integração cloud com Testcontainers (`PostgreSQL 16` + `LocalStack 4.0`) rodando no CI em paralelo à suíte rápida MockMvc.
 - [ ] Suportar parsers plugáveis para extratos bancários OFX, CNAB 240 e ISO 20022 (`camt.053`).
 - [ ] Disparo de webhooks assinados (HMAC) para ERPs financeiros na conclusão ou falha de lotes.
 

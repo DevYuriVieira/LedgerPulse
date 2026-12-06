@@ -5,7 +5,6 @@ const STATUS_BADGE = {
   COMPLETED: ["ok", "Completed"],
   PROCESSING: ["neutral", "Processing"],
   AWAITING_UPLOAD: ["neutral", "Awaiting upload"],
-  QUEUED: ["neutral", "Queued"],
   DEDUPLICATED: ["info", "Deduplicated"],
   FAILED: ["danger", "Failed"]
 };
@@ -96,7 +95,7 @@ async function selectBatch(batch) {
   $("inspector-title").textContent = `Discrepancies in ${batch.fileName}`;
   $("inspector-sub").textContent = batch.fileSha256
     ? `SHA-256 ${batch.fileSha256.slice(0, 24)}...`
-    : `Batch ${batch.id.slice(0, 8)}`;
+    : (batch.status === "DEDUPLICATED" && batch.errorMessage ? batch.errorMessage : `Batch ${batch.id.slice(0, 8)}`);
 
   const tbody = $("discrepancies-tbody");
   const summary = $("type-summary");

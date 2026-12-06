@@ -77,4 +77,28 @@ class OpenPdfReportGeneratorAdapterTest {
 
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
     }
+
+    @Test
+    void neutralizesCsvFormulaInjectionPayloads() {
+        UUID batchId = UUID.randomUUID();
+        ReconciliationBatch batch = new ReconciliationBatch(
+                batchId, "acme", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), "s.csv", "k", null
+        );
+        ReconciliationDiscrepancy formula = new ReconciliationDiscrepancy(
+                batchId,
+                "=CMD|'/C calc'!A0",
+                DiscrepancyType.MISSING_IN_LEDGER,
+                null,
+                1000L,
+                1000L,
+                "USD",
+                LocalDate.of(2026, 12, 2),
+                "+SUM(A1:A2)"
+        );
+
+        String csvText = new String(generator.generateCsv(batch, List.of(formula)), StandardCharsets.UTF_8);
+
+        assertThat(csvText).contains("'=CMD|'/C calc'!A0");
+        assertThat(csvText).contains("'+SUM(A1:A2)");
+    }
 }

@@ -34,11 +34,13 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class ReconciliationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
+    private static final Pattern TENANT_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
 
     public record PresignResult(
             UUID batchId,
@@ -104,6 +106,9 @@ public class ReconciliationService {
             LocalDate periodEnd,
             String fileName
     ) {
+        if (tenantId == null || !TENANT_ID_PATTERN.matcher(tenantId).matches()) {
+            throw new IllegalArgumentException("tenantId must match ^[a-zA-Z0-9_-]{1,64}$");
+        }
         if (periodEnd.isBefore(periodStart)) {
             throw new IllegalArgumentException("periodEnd must be on or after periodStart");
         }
