@@ -1,22 +1,24 @@
 :root {
-  --bg: #0b0d10;
-  --surface: #111418;
-  --surface-2: #161a1f;
-  --border: #1f242b;
-  --border-strong: #2a3038;
-  --text: #e6e8eb;
-  --muted: #8a929c;
-  --faint: #5c636c;
-  --accent: #4f8cff;
-  --accent-soft: rgba(79, 140, 255, 0.12);
-  --ok: #3fb68b;
-  --ok-soft: rgba(63, 182, 139, 0.12);
-  --warn: #e0a340;
-  --warn-soft: rgba(224, 163, 64, 0.12);
-  --danger: #e5534b;
-  --danger-soft: rgba(229, 83, 75, 0.12);
-  --info: #8b7cf6;
-  --info-soft: rgba(139, 124, 246, 0.12);
+  --bg: #f6f5f0;
+  --surface: #ffffff;
+  --surface-2: #f1efe9;
+  --border: #e4e2d9;
+  --border-strong: #d3d0c5;
+  --text: #141a17;
+  --muted: #525d58;
+  --faint: #7d8882;
+  --accent: #0b6e4f;
+  --accent-hover: #08583f;
+  --accent-soft: rgba(11, 110, 79, 0.09);
+  --ok: #0b6e4f;
+  --ok-soft: rgba(11, 110, 79, 0.1);
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.1);
+  --danger: #b91c1c;
+  --danger-soft: rgba(185, 28, 28, 0.09);
+  --info: #4338ca;
+  --info-soft: rgba(67, 56, 202, 0.09);
+  --shadow: 0 1px 2px rgba(20, 26, 23, 0.04), 0 1px 1px rgba(20, 26, 23, 0.02);
   --radius: 10px;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
@@ -65,7 +67,8 @@ a { color: inherit; text-decoration: none; }
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: linear-gradient(135deg, #4f8cff, #2f5fd0);
+  background: linear-gradient(135deg, #0b6e4f, #064e3b);
+  color: #ffffff;
   font-weight: 700;
   font-size: 13px;
   letter-spacing: 0.02em;
@@ -179,15 +182,15 @@ a { color: inherit; text-decoration: none; }
 .btn-sm { padding: 6px 10px; font-size: 13px; }
 
 .btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: #3d7af0; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 
 .btn-ghost {
-  background: var(--surface-2);
+  background: var(--surface);
   border-color: var(--border-strong);
   color: var(--text);
 }
 
-.btn-ghost:hover:not(:disabled) { border-color: #3a414b; background: #1b2026; }
+.btn-ghost:hover:not(:disabled) { border-color: #b7b3a6; background: var(--surface-2); }
 
 .kpis {
   display: grid;
@@ -200,6 +203,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -219,6 +223,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
   padding: 20px;
 }
 

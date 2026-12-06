@@ -1,5 +1,5 @@
 const TENANT = "acme-fintech";
-const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 const STATUS_BADGE = {
   COMPLETED: ["ok", "Completed"],
@@ -33,7 +33,7 @@ function escapeHtml(value) {
 
 function money(cents) {
   if (cents === null || cents === undefined) return "-";
-  return brl.format(cents / 100);
+  return usd.format(cents / 100);
 }
 
 function signedMoney(cents) {
@@ -231,7 +231,7 @@ async function refreshAll() {
     renderKpis(batches);
     renderQueue(stats, dlq);
     renderBatches(batches);
-    $("last-sync").textContent = new Date().toLocaleTimeString("pt-BR");
+    $("last-sync").textContent = new Date().toLocaleTimeString("en-US", { hour12: false });
     live.classList.remove("stale");
   } catch (err) {
     live.classList.add("stale");
