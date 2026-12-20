@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+target
+infra
+docs
+README.md
+*.log
+*.iml
+.idea
+.vscode
